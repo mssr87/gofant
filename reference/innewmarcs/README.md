@@ -17,9 +17,24 @@ diff -r internal/pfantio/testdata/innewmarcs "$work/fixtures"
 
 The Go test reads the same little-endian `grid.mod`, supplies the target coordinates from each `main.dat` as typed parameters, and compares all eight selected model indices and the entire emitted `modeles.mod`. The Go entry points are the grid reader, atmosphere library, and model writer. The full Fortran executable establishes the reference. The Go test needs no Docker, compiler for Fortran, or external dataset.
 
-PFANT estimates how many outer layers to drop from the first log optical depth using a step of 0.1. GoFANT locates the shared starting coordinate directly and checks that the remaining layers agree to binary32 precision. This also works when shared coordinates are irregularly spaced. A grid that would require resampling along the depth axis produces an error. [PFANT layer alignment](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/innewmarcs.f90#L352-L410)
+PFANT estimates how many outer layers to drop from the first log optical depth using a step of 0.1. GoFANT locates the shared starting coordinate directly and checks that the remaining layers agree within a tolerance for legacy rounding. This also works when shared coordinates are irregularly spaced. A grid that would require resampling along the depth axis produces an error. [PFANT layer alignment](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/innewmarcs.f90#L352-L410)
 
 Use `go test ./atmosphere -run '^$' -bench BenchmarkInterpolateRepeated -benchmem` to compare repeated interpolation with and without a prepared grid. Grid preparation copies the input and runs outside the timed section.
+
+## Bundled PFANT grid regression
+
+```sh
+sh reference/innewmarcs/check-bundled.sh
+```
+
+This opt-in check downloads the pinned upstream `data/common/grid.mod`,
+verifies its SHA-256, and compares the original Fortran executable with
+GoFANT at 4250 K, log gravity 1.75, and [Fe/H] −2.0. The programs must select
+the same source records and emit byte-identical `modeles.mod` files with
+49 layers. The previous relative-only tolerance rejected this case because
+two corresponding log depths near −1.5 differ by about `2.38e-7`. The
+ordinary Go suite covers those stored depth values and a near-zero pair
+with opposite signs using synthetic models. [Compatibility decision](../../docs/pfant-compatibility.md#match-layers-by-stored-optical-depth)
 
 ## Local MARCS grid validation
 

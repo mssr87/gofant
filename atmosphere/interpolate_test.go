@@ -16,6 +16,8 @@ func TestInterpolateAlignsByOpticalDepth(t *testing.T) {
 	}{
 		{"shared irregular depths", []float64{-2, -1.75, -1.6, -1.2}, []float64{-1.75, -1.6, -1.2}, 3, ""},
 		{"binary32 rounding", []float64{-2, -1.25}, []float64{float64(math.Nextafter32(-1.25, 0))}, 1, ""},
+		{"bundled grid rounding", []float64{-2, -1.4999998807907104, -9.685754776000977e-8}, []float64{-2, -1.5000001192092896, 9.685754776000977e-8}, 3, ""},
+		{"different inner depth near zero", []float64{-0.1, 0}, []float64{-0.1, 0.00001}, 0, "at aligned layer 1"},
 		{"different starting depth", []float64{-2}, []float64{-1.96}, 0, "no layer at the common starting"},
 		{"different inner depth", []float64{-2, -1.9, -1.8}, []float64{-2, -1.85, -1.8}, 0, "at aligned layer 1"},
 		{"repeated depth", []float64{-2, -1.9, -1.9}, []float64{-2, -1.9, -1.9}, 0, "non-increasing"},

@@ -8,13 +8,21 @@ the fixtures and observed outputs.
 
 PFANT estimates how many outer layers to trim using a fixed spacing of 0.1
 in log Rosseland optical depth. GoFANT finds the shared starting depth in the
-stored coordinates, then checks that each retained layer matches within
-binary32 precision. This supports unevenly spaced grids when their depth
+stored coordinates, then checks the retained layers using a tolerance based
+on binary32 rounding. This supports unevenly spaced grids when their depth
 coordinates agree. If the coordinates still differ after trimming, GoFANT
 returns an error. Resampling would require a separate decision about how to
 interpolate the layer quantities. The local 520-model MARCS grid uses both
 0.1 and 0.2 steps, and all its models share the same depth coordinates.
 [PFANT alignment source](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/innewmarcs.f90#L352-L410) · [Validation issue #2](https://github.com/mssr87/gofant/issues/2)
+
+The 525-model grid bundled with PFANT has legacy rounding differences between
+corresponding depths, including near zero. The largest spread at the same
+nominal depth in that grid is about `3.58e-7`. GoFANT uses an absolute
+tolerance floor of `4 × 2^-23` (about `4.77e-7`) alongside the existing
+relative allowance. The floor covers the observed spread and is much smaller
+than the grid's 0.1 depth step. GoFANT keeps the original depth values for
+interpolation. [Bundled grid regression](../reference/innewmarcs/README.md#bundled-pfant-grid-regression)
 
 ## Shift pressure once when trimming outer layers
 

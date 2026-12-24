@@ -25,6 +25,14 @@ func TestInnewmarcsLocalReference(t *testing.T) {
 	checkInnewmarcsReference(t, root, referenceCase{name: "solar"}, referenceCase{name: "off-grid"})
 }
 
+func TestInnewmarcsBundledReference(t *testing.T) {
+	root := os.Getenv("GOFANT_BUNDLED_REFERENCE")
+	if root == "" {
+		t.Skip("run reference/innewmarcs/check-bundled.sh for the bundled PFANT grid comparison")
+	}
+	checkInnewmarcsReference(t, root, referenceCase{name: "legacy-rounding"})
+}
+
 type referenceCase struct {
 	name    string
 	outside bool

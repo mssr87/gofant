@@ -76,6 +76,14 @@ if [ "$mode" = local ]; then
     exit
 fi
 
+if [ "$mode" = bundled ]; then
+    cp /input/grid.mod grid.mod
+    run_case legacy-rounding 4250 1.75 -2.0
+    tar --mtime=@0 -cf - grid.mod legacy-rounding/main.dat legacy-rounding/modeles.mod \
+        legacy-rounding/innewmarcs_explain.txt
+    exit
+fi
+
 /reference/make_grid
 run_case exact 4200 2.5 0
 run_case off-grid 4700 3.25 -0.35

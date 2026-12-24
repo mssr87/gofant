@@ -329,7 +329,9 @@ func finite(x float64) bool {
 	return !math.IsNaN(x) && !math.IsInf(x, 0)
 }
 
-// Allow rounding at the precision of the legacy binary32 depth coordinates.
+// The bundled PFANT grid contains binary32 rounding residuals even near zero.
+// Corresponding depths there differ by up to 3 * 2^-23. Keep a small
+// absolute allowance as well as the scaled binary32 allowance.
 func sameDepth(a, b float64) bool {
 	if a == b {
 		return finite(a)
@@ -338,5 +340,9 @@ func sameDepth(a, b float64) bool {
 		return false
 	}
 	scale := max(math.Abs(a), math.Abs(b))
-	return math.Abs(a-b) <= max(math.SmallestNonzeroFloat32, scale*0x1p-23)
+	const (
+		binary32Epsilon        = 0x1p-23
+		depthRoundingAllowance = 4 * binary32Epsilon
+	)
+	return math.Abs(a-b) <= max(depthRoundingAllowance, scale*binary32Epsilon)
 }
