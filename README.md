@@ -16,6 +16,6 @@ To interpolate an atmosphere from in-memory models, import
 Follow the [runnable example](docs/usage.md#interpolate-a-model) to try it
 with two synthetic models. The CLI is still planned.
 
-For a local `grid.moo`, see the [opt-in PFANT comparison](reference/innewmarcs/README.md#local-marcs-grid-validation).
+For the reference dataset and optional PFANT check, see the [MARCS grid comparison](docs/usage.md#run-the-marcs-grid-comparison).
 The [project overview](docs/project-overview.md) tracks what is implemented
 and what comes next.

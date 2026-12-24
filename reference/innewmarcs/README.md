@@ -33,7 +33,7 @@ sh reference/innewmarcs/check-local.sh /path/to/grid.moo
 
 The script builds the pinned Docker image, mounts the input read-only, and compares the two programs on the cases below. It runs both the models-only path on an extracted grid and the opacity path on the original grid. The selected targets require a grid with the solar model and points bracketing the off-grid target. These checks are opt-in. The ordinary Go tests use small synthetic inputs.
 
-A local `grid.moo` with SHA-256 `a148e149a61211f717a295cdb4f3cf6062188ddf754b7a1a6720f2eadd88385d` contained 520 models. All shared the same 56 log optical depths from −5 to 2, with both 0.1 and 0.2 steps.
+The local `grid.moo` used here is [MARCS grid v1.0.0](https://data.mssr87.org/gofant/marcs/v1.0.0/grid.moo). The local file matches the [dataset manifest](https://data.mssr87.org/gofant/manifest.json), with 252,663,840 bytes and SHA-256 `a148e149a61211f717a295cdb4f3cf6062188ddf754b7a1a6720f2eadd88385d`. Its 520 models share the same 56 log optical depths from −5 to 2, with both 0.1 and 0.2 steps.
 
 For the models-only comparison, copy the first 1,200 bytes of each 485,892-byte record and append a 1,200-byte end record beginning with the little-endian integer 9999 and padded with zeros. The extracted grid had SHA-256 `8963e1a6dbad9402e2541eb1b1d5697da64ffd45b864cb973414e6a889173fba`. All copies and outputs were kept outside the repository.
 

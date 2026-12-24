@@ -62,6 +62,19 @@ For repeated queries, prepare the same model slice once with
 `Interpolate` method for each target. The prepared grid owns a copy of the
 models and layers.
 
-PFANT file readers and writers are internal to GoFANT. To try the current
-file-to-file path on a local `grid.moo`, run the
-[opt-in PFANT comparison](../reference/innewmarcs/README.md#local-marcs-grid-validation).
+## Run the MARCS grid comparison
+
+Download the [MARCS grid v1.0.0](https://data.mssr87.org/gofant/marcs/v1.0.0/grid.moo)
+and save it as `grid.moo` in the repository root. The download is 241 MiB
+and Git ignores `.moo` files. Use `shasum -a 256 grid.moo` to verify it
+against the [dataset manifest](https://data.mssr87.org/gofant/manifest.json).
+
+With Docker available, run the comparison from the repository root.
+
+```sh
+sh reference/innewmarcs/check-local.sh
+```
+
+This compares GoFANT with pinned PFANT for model and opacity output. The
+ordinary `go test ./...` suite uses checked-in synthetic fixtures.
+[Reference details](../reference/innewmarcs/README.md#local-marcs-grid-validation)
