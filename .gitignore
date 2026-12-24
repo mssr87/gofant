@@ -29,6 +29,9 @@ go.work.sum
 # env file
 .env
 
+# Local Cloudflare Wrangler state
+.wrangler/
+
 # Local MARCS opacity grids
 *.moo
 
