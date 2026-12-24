@@ -113,32 +113,41 @@ func validateGrid(grid []Model) error {
 
 // Interpolate finds and blends models without revalidating the grid coordinates.
 func (g Grid) Interpolate(target Parameters, options Options) (Model, Selection, error) {
+	model, selection, _, err := g.interpolate(target, options)
+	return model, selection, err
+}
+
+func (g Grid) interpolate(target Parameters, options Options) (Model, Selection, interpolationPlan, error) {
 	var selection Selection
 	grid := g.models
 	if len(grid) == 0 {
-		return Model{}, selection, fmt.Errorf("atmosphere grid is empty")
+		return Model{}, selection, interpolationPlan{}, fmt.Errorf("atmosphere grid is empty")
 	}
 	metals, err := selectAxis(grid, 0, target.FeH, metallicity, options, &selection)
 	if err != nil {
-		return Model{}, selection, err
+		return Model{}, selection, interpolationPlan{}, err
 	}
 	for z, metal := range metals {
 		temps, err := selectAxis(grid[metal.start:metal.end], metal.start, target.TemperatureK, temperature, options, &selection)
 		if err != nil {
-			return Model{}, selection, err
+			return Model{}, selection, interpolationPlan{}, err
 		}
 		for y, temp := range temps {
 			gravities, err := selectAxis(grid[temp.start:temp.end], temp.start, target.LogGravityCGS, gravity, options, &selection)
 			if err != nil {
-				return Model{}, selection, err
+				return Model{}, selection, interpolationPlan{}, err
 			}
 			i := 4*z + 2*y
 			selection.Indices[i] = gravities[0].start
 			selection.Indices[i+1] = gravities[1].start
 		}
 	}
-	model, err := interpolateLayers(grid, target, selection.Indices)
-	return model, selection, err
+	plan, err := planInterpolation(grid, target, selection.Indices)
+	if err != nil {
+		return Model{}, selection, interpolationPlan{}, err
+	}
+	model, err := plan.interpolateLayers(grid, target)
+	return model, selection, plan, err
 }
 
 type axis uint8
@@ -204,18 +213,29 @@ func selectAxis(models []Model, offset int, x float64, a axis, options Options, 
 
 const layerWidth = 5
 
-func interpolateLayers(grid []Model, target Parameters, indices [8]int) (Model, error) {
+type blendStep struct {
+	left, right int
+	weight      float64
+}
+
+type interpolationPlan struct {
+	indices [8]int
+	starts  [8]int
+	count   int
+	steps   [7]blendStep
+}
+
+func planInterpolation(grid []Model, target Parameters, indices [8]int) (interpolationPlan, error) {
 	commonStart := math.Inf(-1)
 	for _, i := range indices {
 		layers := grid[i].Layers
 		if len(layers) == 0 || !finite(layers[0].LogTauRoss) {
-			return Model{}, fmt.Errorf("grid model %d has no finite starting optical depth", i)
+			return interpolationPlan{}, fmt.Errorf("grid model %d has no finite starting optical depth", i)
 		}
 		commonStart = max(commonStart, layers[0].LogTauRoss)
 	}
 
-	var aligned [8][]Layer
-	count := len(grid[indices[0]].Layers)
+	plan := interpolationPlan{indices: indices, count: len(grid[indices[0]].Layers)}
 	for i, index := range indices {
 		layers := grid[index].Layers
 		// Select the shared depth by coordinate so the layer spacing can vary.
@@ -224,29 +244,58 @@ func interpolateLayers(grid []Model, target Parameters, indices [8]int) (Model, 
 			start++
 		}
 		if start == len(layers) {
-			return Model{}, fmt.Errorf("grid model %d has no layer at the common starting log optical depth %g", index, commonStart)
+			return interpolationPlan{}, fmt.Errorf("grid model %d has no layer at the common starting log optical depth %g", index, commonStart)
 		}
-		aligned[i] = layers[start:]
-		count = min(count, len(aligned[i]))
+		plan.starts[i] = start
+		plan.count = min(plan.count, len(layers)-start)
 	}
 
+	step := 0
+	for stage, a := range [...]axis{gravity, temperature, metallicity} {
+		stride := 1 << stage
+		for i := 0; i < len(indices); i += 2 * stride {
+			left := a.coordinate(grid[indices[i]].Parameters)
+			right := a.coordinate(grid[indices[i+stride]].Parameters)
+			weight := numerics.LinearWeight(left, right, a.coordinate(target), equalityTolerance)
+			plan.steps[step] = blendStep{i, i + stride, weight}
+			step++
+		}
+	}
+	return plan, nil
+}
+
+func (plan interpolationPlan) blend(values [8][]float64) error {
+	for _, step := range plan.steps {
+		left := values[step.left]
+		if err := numerics.BlendLinear(left, left, values[step.right], step.weight); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (plan interpolationPlan) interpolateLayers(grid []Model, target Parameters) (Model, error) {
+	count := plan.count
+	reference := grid[plan.indices[0]].Layers[plan.starts[0]:]
 	var values [8][]float64
 	modelWidth := count * layerWidth
 	scratch := make([]float64, len(values)*modelWidth)
-	for i, layers := range aligned {
+	for i, index := range plan.indices {
+		start := plan.starts[i]
+		layers := grid[index].Layers[start : start+count]
 		values[i] = scratch[i*modelWidth : (i+1)*modelWidth]
-		for j, layer := range layers[:count] {
+		for j, layer := range layers {
 			if !(layer.HydrogenDensity > 0 && layer.ElectronPressure > 0 && layer.GasPressure > 0) ||
 				!finite(layer.HydrogenDensity) || !finite(layer.ElectronPressure) || !finite(layer.GasPressure) ||
 				!finite(layer.Theta) || !finite(layer.LogTauRoss) {
-				return Model{}, fmt.Errorf("grid model %d has invalid layer values at aligned layer %d", indices[i], j)
+				return Model{}, fmt.Errorf("grid model %d has invalid layer values at aligned layer %d", index, j)
 			}
 			if j > 0 && layer.LogTauRoss <= layers[j-1].LogTauRoss {
-				return Model{}, fmt.Errorf("grid model %d has non-increasing log optical depth at aligned layer %d", indices[i], j)
+				return Model{}, fmt.Errorf("grid model %d has non-increasing log optical depth at aligned layer %d", index, j)
 			}
-			wantDepth := aligned[0][j].LogTauRoss
+			wantDepth := reference[j].LogTauRoss
 			if !sameDepth(layer.LogTauRoss, wantDepth) {
-				return Model{}, fmt.Errorf("grid model %d has log optical depth %g at aligned layer %d, want %g", indices[i], layer.LogTauRoss, j, wantDepth)
+				return Model{}, fmt.Errorf("grid model %d has log optical depth %g at aligned layer %d, want %g", index, layer.LogTauRoss, j, wantDepth)
 			}
 			k := j * layerWidth
 			values[i][k] = math.Log10(layer.HydrogenDensity)
@@ -256,18 +305,10 @@ func interpolateLayers(grid []Model, target Parameters, indices [8]int) (Model, 
 			values[i][k+4] = layer.LogTauRoss
 		}
 	}
-	for stage, a := range [...]axis{gravity, temperature, metallicity} {
-		stride := 1 << stage
-		for i := 0; i < len(indices); i += 2 * stride {
-			left := a.coordinate(grid[indices[i]].Parameters)
-			right := a.coordinate(grid[indices[i+stride]].Parameters)
-			weight := numerics.LinearWeight(left, right, a.coordinate(target), equalityTolerance)
-			if err := numerics.BlendLinear(values[i], values[i], values[i+stride], weight); err != nil {
-				return Model{}, err
-			}
-		}
+	if err := plan.blend(values); err != nil {
+		return Model{}, err
 	}
-	result := grid[indices[0]]
+	result := grid[plan.indices[0]]
 	result.Parameters = target
 	result.Layers = make([]Layer, count)
 	for i := range result.Layers {

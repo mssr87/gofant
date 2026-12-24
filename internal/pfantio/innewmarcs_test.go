@@ -46,7 +46,6 @@ func checkInnewmarcsReference(t *testing.T, root string, cases ...referenceCase)
 			dir := filepath.Join(root, tc.name)
 			target := readReferenceTarget(t, filepath.Join(dir, "main.dat"))
 			wantIndices := readReferenceIndices(t, filepath.Join(dir, "innewmarcs_explain.txt"))
-			want := readFixture(t, filepath.Join(dir, "modeles.mod"))
 
 			if tc.outside {
 				status, err := strconv.Atoi(strings.TrimSpace(string(readFixture(t, filepath.Join(dir, "reject-status.txt")))))
@@ -72,14 +71,7 @@ func checkInnewmarcsReference(t *testing.T, root string, cases ...referenceCase)
 			if err := WriteModel(&got, model); err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(got.Bytes(), want) {
-				for i := range min(got.Len(), len(want)) {
-					if got.Bytes()[i] != want[i] {
-						t.Fatalf("modeles.mod differs at byte %d: got %02x, Fortran %02x", i, got.Bytes()[i], want[i])
-					}
-				}
-				t.Fatalf("modeles.mod length = %d, Fortran = %d", got.Len(), len(want))
-			}
+			assertReferenceBytes(t, dir, "modeles.mod", got.Bytes())
 		})
 	}
 }

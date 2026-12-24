@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+mode=${1-}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' 0
 cd "$work"
@@ -34,11 +35,20 @@ EOF
         printf '%s\n' "$status" > reject-status.txt
         allow=T
     fi
-    /reference/innewmarcs --opa F --asc F --explain T --allow "$allow" --fn_modgrid ../grid.mod > run.log 2>&1 || {
+    if [ "$mode" = opacity ]; then
+        set -- --opa T --fn_moo /input/grid.moo --fn_opa modeles.opa
+    else
+        set -- --opa F --fn_modgrid ../grid.mod
+    fi
+    /reference/innewmarcs "$@" --asc F --explain T --allow "$allow" > run.log 2>&1 || {
         cat run.log >&2
         return 1
     }
     if [ ! -s modeles.mod ] || [ ! -s innewmarcs_explain.txt ]; then
+        cat run.log >&2
+        return 1
+    fi
+    if [ "$mode" = opacity ] && [ ! -s modeles.opa ]; then
         cat run.log >&2
         return 1
     fi
@@ -49,7 +59,15 @@ EOF
     cd ..
 }
 
-if [ "${1-}" = local ]; then
+if [ "$mode" = opacity ]; then
+    run_case solar 5777 4.44 0
+    run_case off-grid 5625 2.75 -0.25
+    tar --mtime=@0 -cf - solar/main.dat solar/modeles.mod solar/modeles.opa solar/innewmarcs_explain.txt \
+        off-grid/main.dat off-grid/modeles.mod off-grid/modeles.opa off-grid/innewmarcs_explain.txt
+    exit
+fi
+
+if [ "$mode" = local ]; then
     /reference/make_grid /input/grid.moo
     run_case solar 5777 4.44 0
     run_case off-grid 5625 2.75 -0.25

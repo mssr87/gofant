@@ -21,6 +21,11 @@ image=gofant-innewmarcs-reference
 docker build -t "$image" "$here"
 docker run --rm --network none --mount "type=bind,source=$grid,target=/input/grid.moo,readonly" \
     "$image" local > "$work/fixtures.tar"
-tar -xf "$work/fixtures.tar" -C "$work"
+docker run --rm --network none --mount "type=bind,source=$grid,target=/input/grid.moo,readonly" \
+    "$image" opacity > "$work/opacity.tar"
+mkdir "$work/models" "$work/opacity"
+tar -xf "$work/fixtures.tar" -C "$work/models"
+tar -xf "$work/opacity.tar" -C "$work/opacity"
 cd "$root"
-GOFANT_LOCAL_REFERENCE="$work" go test -count=1 -v ./internal/pfantio -run '^TestInnewmarcsLocalReference$'
+GOFANT_LOCAL_REFERENCE="$work/models" GOFANT_LOCAL_OPACITY_REFERENCE="$work/opacity" GOFANT_LOCAL_MOO="$grid" \
+    go test -count=1 -v ./internal/pfantio -run '^TestInnewmarcsLocal'

@@ -31,10 +31,20 @@ sh reference/innewmarcs/check-local.sh
 sh reference/innewmarcs/check-local.sh /path/to/grid.moo
 ```
 
-The script builds the pinned Docker image, mounts the input read-only, creates a models-only grid in the container, and compares the two programs on the cases below. The selected targets require a grid with the solar model and points bracketing the off-grid target. Keep these checks opt-in when changing model selection, alignment, or binary I/O. The ordinary Go tests use the small synthetic fixtures.
+The script builds the pinned Docker image, mounts the input read-only, and compares the two programs on the cases below. It runs both the models-only path on an extracted grid and the opacity path on the original grid. The selected targets require a grid with the solar model and points bracketing the off-grid target. These checks are opt-in. The ordinary Go tests use small synthetic inputs.
 
 A local `grid.moo` with SHA-256 `a148e149a61211f717a295cdb4f3cf6062188ddf754b7a1a6720f2eadd88385d` contained 520 models. All shared the same 56 log optical depths from −5 to 2, with both 0.1 and 0.2 steps.
 
 For the models-only comparison, copy the first 1,200 bytes of each 485,892-byte record and append a 1,200-byte end record beginning with the little-endian integer 9999 and padded with zeros. The extracted grid had SHA-256 `8963e1a6dbad9402e2541eb1b1d5697da64ffd45b864cb973414e6a889173fba`. All copies and outputs were kept outside the repository.
 
 Pinned PFANT (`--opa F`) and GoFANT selected the same source indices and emitted byte-identical `modeles.mod` files for the exact solar target (5777 K, log g 4.44, [Fe/H] 0) and an off-grid target (5625 K, log g 2.75, [Fe/H] −0.25) that selected eight models. This comparison covers atmospheric model interpolation using the shared depth coordinates.
+
+## Opacity output
+
+The same solar and off-grid targets also matched the pinned PFANT executable with `--opa T`. The opt-in test compares the selected records and the full `modeles.mod` and `modeles.opa` outputs byte for byte, including all 1,071 wavelengths, all layer fields, and the absorption and scattering values. `modeles.opa` stores absorption and scattering divided by the interpolated standard opacity for each layer.
+
+The `.moo` records supply pressures via the embedded model, plus standard opacity, wavelength-dependent absorption and scattering, and abundances. The pinned build emits zeros for the five `.opa` columns that `.moo` does not supply: radius, continuum optical depth, temperature, density, and microturbulence. GoFANT emits those zeros explicitly. [PFANT opacity reader and writer](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L4722-L4908)
+
+As in PFANT, GoFANT takes the abundance header from the first selected model. It checks that all selected wavelength grids match before blending. GoFANT applies one shared depth alignment to pressure and opacity. When outer layers are trimmed in opacity mode, PFANT calls the pressure shift twice. The local reference grid has a common depth axis, so that difference is outside the real-grid comparison. A synthetic test covers trimming and confirms that the opacity reader loads only the distinct selected payloads. [PFANT alignment source](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/innewmarcs.f90#L352-L410)
+
+The synthetic regression uses depth-varying pressures and two selected models that start one layer apart. At the first shared depth, both input models have electron and gas pressures of 4 and 8 dyn/cm². GoFANT returns 4 and 8, as does pinned PFANT with opacity disabled. Pinned PFANT with opacity enabled returns approximately 4.899 and 9.798 because it takes pressure from one layer deeper in the shifted model. The remainder of the `.mod` and `.opa` fields, including the opacity ratios, matched byte for byte after excluding the pressure fields. The test checks the expected pressures at every shared depth so a double shift cannot pass unnoticed.

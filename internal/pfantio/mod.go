@@ -44,30 +44,34 @@ func ReadModelGrid(r io.Reader) ([]atmosphere.Model, error) {
 		if count == 0 || count > modMaxLayers {
 			return nil, fmt.Errorf(".mod record %d has invalid layer count %d", len(grid)+1, count)
 		}
-		model := atmosphere.Model{
-			Parameters: atmosphere.Parameters{
-				TemperatureK:  modFloat(record[4:]),
-				LogGravityCGS: modFloat(record[8:]),
-				FeH:           modFloat(record[12:]),
-			},
-			AlphaFe:         modFloat(record[16:]),
-			HeliumAbundance: modFloat(record[20:]),
-			Title:           modTitle(record[24:44]),
-			AbundanceTitle:  modTitle(record[44:64]),
-			Layers:          make([]atmosphere.Layer, count),
-		}
-		for i := range model.Layers {
-			data := record[modHeaderSize+i*modLayerSize:]
-			model.Layers[i] = atmosphere.Layer{
-				HydrogenDensity:  modFloat(data),
-				Theta:            modFloat(data[4:]),
-				ElectronPressure: modFloat(data[8:]),
-				GasPressure:      modFloat(data[12:]),
-				LogTauRoss:       modFloat(data[16:]),
-			}
-		}
-		grid = append(grid, model)
+		grid = append(grid, decodeModelRecord(record[:], int(count)))
 	}
+}
+
+func decodeModelRecord(record []byte, count int) atmosphere.Model {
+	model := atmosphere.Model{
+		Parameters: atmosphere.Parameters{
+			TemperatureK:  modFloat(record[4:]),
+			LogGravityCGS: modFloat(record[8:]),
+			FeH:           modFloat(record[12:]),
+		},
+		AlphaFe:         modFloat(record[16:]),
+		HeliumAbundance: modFloat(record[20:]),
+		Title:           modTitle(record[24:44]),
+		AbundanceTitle:  modTitle(record[44:64]),
+		Layers:          make([]atmosphere.Layer, count),
+	}
+	for i := range model.Layers {
+		data := record[modHeaderSize+i*modLayerSize:]
+		model.Layers[i] = atmosphere.Layer{
+			HydrogenDensity:  modFloat(data),
+			Theta:            modFloat(data[4:]),
+			ElectronPressure: modFloat(data[8:]),
+			GasPressure:      modFloat(data[12:]),
+			LogTauRoss:       modFloat(data[16:]),
+		}
+	}
+	return model
 }
 
 // WriteModel writes a little-endian PFANT modeles.mod file with one model
