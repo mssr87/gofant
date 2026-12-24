@@ -28,10 +28,7 @@ func TestInnewmarcsLocalOpacityReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grid, err := atmosphere.NewGrid(moo.Models)
-	if err != nil {
-		t.Fatal(err)
-	}
+	grid := moo.Grid()
 	dirs := []string{filepath.Join(root, "solar"), filepath.Join(root, "off-grid")}
 	targets := make([]atmosphere.Parameters, 8)
 	for i := range targets {

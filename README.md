@@ -13,8 +13,9 @@ go test ./...
 To interpolate an atmosphere from in-memory models, import
 `github.com/mssr87/gofant/atmosphere` and call
 `atmosphere.Interpolate(models, target, atmosphere.Options{})`.
-Follow the [runnable example](docs/usage.md#interpolate-a-model) to try it
-with two synthetic models. The CLI is still planned.
+Follow the [runnable examples](docs/usage.md) to try it with synthetic
+models or [load a published MARCS grid](docs/usage.md#load-a-pfant-grid)
+with the `pfantio` package. The CLI is still planned.
 
 For the reference dataset and optional PFANT check, see the [MARCS grid comparison](docs/usage.md#run-the-marcs-grid-comparison).
 The [project overview](docs/project-overview.md) tracks what is implemented

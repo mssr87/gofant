@@ -12,7 +12,7 @@ work=$(mktemp -d)
 docker run --rm --network none gofant-innewmarcs-reference > "$work/fixtures.tar" &&
 mkdir "$work/fixtures" &&
 tar -xf "$work/fixtures.tar" -C "$work/fixtures" &&
-diff -r internal/pfantio/testdata/innewmarcs "$work/fixtures"
+diff -r pfantio/testdata/innewmarcs "$work/fixtures"
 ```
 
 The Go test reads the same little-endian `grid.mod`, supplies the target coordinates from each `main.dat` as typed parameters, and compares all eight selected model indices and the entire emitted `modeles.mod`. The Go entry points are the grid reader, atmosphere library, and model writer. The full Fortran executable establishes the reference. The Go test needs no Docker, compiler for Fortran, or external dataset.

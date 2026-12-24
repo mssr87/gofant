@@ -34,3 +34,25 @@ behind behavioral differences and the evidence used to verify them.
 6. **Orchestration.** Connect the stages through high-level SDK and CLI entry points.
 
 See the [session check-ins](progress/README.md) for completed work, evidence, and open items.
+
+## Remote MARCS grid access
+
+Evaluate an optional HTTP range reader for `pfantio.ReadMOOGrid`. It would
+let callers read model headers and selected opacity tables from a versioned
+remote object without keeping a local copy or loading the whole grid into
+memory. The main design question is how to limit the number of requests
+during the initial header scan. [Tracking issue #6](https://github.com/mssr87/gofant/issues/6)
+
+## Future distributed batches
+
+A grid of synthetic spectra for many stellar parameter sets is a candidate
+for distribution. Each worker can run a complete target with the same
+GoFANT library and pinned dataset versions. Keeping the stages for a target
+on one worker avoids transferring intermediate models and profiles. Workers
+can reuse local datasets or read versioned remote inputs through a range
+adapter when that access pattern makes sense.
+
+Evaluate this after the full synthesis pipeline is validated on one
+machine. Compare total throughput and data-transfer overhead with a local
+bounded batch. Record the inputs and dataset checksums with each job so a
+retry can reproduce the result.

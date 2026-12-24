@@ -16,4 +16,4 @@ docker run --rm --network none --mount "type=bind,source=$work/grid.mod,target=/
 mkdir "$work/reference"
 tar -xf "$work/fixtures.tar" -C "$work/reference"
 cd "$root"
-GOFANT_BUNDLED_REFERENCE="$work/reference" go test -count=1 -v ./internal/pfantio -run '^TestInnewmarcsBundledReference$'
+GOFANT_BUNDLED_REFERENCE="$work/reference" go test -count=1 -v ./pfantio -run '^TestInnewmarcsBundledReference$'

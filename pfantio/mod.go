@@ -3,7 +3,7 @@
 // Format derived from PFANT's read_mod_record and write_mod_record routines.
 // https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L4386-L4699
 
-// Package pfantio implements PFANT file formats used by GoFANT.
+// Package pfantio reads and writes PFANT atmosphere and opacity formats.
 package pfantio
 
 import (
@@ -25,8 +25,8 @@ const (
 	modTitleSize  = 20
 )
 
-// ReadModelGrid reads the little-endian PFANT grid.mod format. This format
-// stores the atmospheric parameters and layers without the opacity table.
+// ReadModelGrid reads little-endian PFANT .mod grid records in file order.
+// The caller owns the reader and the returned models.
 func ReadModelGrid(r io.Reader) ([]atmosphere.Model, error) {
 	var grid []atmosphere.Model
 	var record [modRecordSize]byte

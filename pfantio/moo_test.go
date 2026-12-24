@@ -22,10 +22,7 @@ func TestMOOOpacityInterpolation(t *testing.T) {
 	if reader.bytes != headerBytes {
 		t.Fatalf("header scan read %d bytes, want %d", reader.bytes, headerBytes)
 	}
-	grid, err := atmosphere.NewGrid(moo.Models)
-	if err != nil {
-		t.Fatal(err)
-	}
+	grid := moo.Grid()
 	model, opacity, sel, err := grid.InterpolateWithOpacity(
 		atmosphere.Parameters{TemperatureK: 4500, LogGravityCGS: 3}, atmosphere.Options{}, moo.ReadOpacity)
 	if err != nil {
@@ -109,10 +106,7 @@ func TestMOORejectsIncompatibleWavelengthGrid(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			grid, err := atmosphere.NewGrid(moo.Models)
-			if err != nil {
-				t.Fatal(err)
-			}
+			grid := moo.Grid()
 			_, _, _, err = grid.InterpolateWithOpacity(
 				atmosphere.Parameters{TemperatureK: 4500, LogGravityCGS: 3}, atmosphere.Options{}, moo.ReadOpacity)
 			if err == nil || !strings.Contains(err.Error(), "grid model 1 has a different opacity wavelength grid") {

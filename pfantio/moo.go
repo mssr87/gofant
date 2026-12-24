@@ -21,16 +21,18 @@ const (
 	mooRecordSize = modRecordSize + mooHeaderSize + 4*(mooLayers+mooWaves+2*mooLayerWaves+92)
 )
 
-// MOOGrid holds the model headers from a little-endian PFANT .moo grid.
-// The source must remain readable and unchanged while loading opacity tables.
+// MOOGrid pairs a prepared PFANT atmosphere grid with its source of
+// opacity tables. Obtain it with ReadMOOGrid.
 type MOOGrid struct {
-	Models []atmosphere.Model
-	r      io.ReaderAt
-	count  int
+	grid  atmosphere.Grid
+	r     io.ReaderAt
+	count int
 }
 
-// ReadMOOGrid reads only the model and opacity headers. Opacity payloads can
-// be loaded separately by selected model index using ReadOpacity.
+// ReadMOOGrid reads model headers from a little-endian PFANT .moo source
+// of the given size in bytes and prepares them for interpolation. Opacity
+// tables are loaded on demand. The caller owns r and must keep its
+// contents unchanged and readable while loading opacity tables.
 func ReadMOOGrid(r io.ReaderAt, size int64) (*MOOGrid, error) {
 	if size <= 0 || size%mooRecordSize != 0 {
 		return nil, fmt.Errorf("invalid .moo grid size %d, expected whole %d-byte records", size, mooRecordSize)
@@ -39,9 +41,9 @@ func ReadMOOGrid(r io.ReaderAt, size int64) (*MOOGrid, error) {
 	if int64(int(n)) != n {
 		return nil, fmt.Errorf(".moo record count %d exceeds int range", n)
 	}
-	grid := &MOOGrid{Models: make([]atmosphere.Model, int(n)), r: r, count: int(n)}
+	models := make([]atmosphere.Model, int(n))
 	var header [modRecordSize + mooHeaderSize]byte
-	for i := range grid.Models {
+	for i := range models {
 		if _, err := io.ReadFull(io.NewSectionReader(r, int64(i)*mooRecordSize, int64(len(header))), header[:]); err != nil {
 			return nil, fmt.Errorf("read .moo header %d: %w", i, err)
 		}
@@ -50,13 +52,28 @@ func ReadMOOGrid(r io.ReaderAt, size int64) (*MOOGrid, error) {
 		if layers != mooLayers || waves != mooWaves {
 			return nil, fmt.Errorf(".moo record %d: got %d layers and %d wavelengths, want %d and %d", i, layers, waves, mooLayers, mooWaves)
 		}
-		grid.Models[i] = decodeModelRecord(header[:], mooLayers)
+		models[i] = decodeModelRecord(header[:], mooLayers)
 	}
-	return grid, nil
+	grid, err := atmosphere.NewGrid(models)
+	if err != nil {
+		return nil, fmt.Errorf("prepare .moo atmosphere grid: %w", err)
+	}
+	return &MOOGrid{grid: grid, r: r, count: int(n)}, nil
 }
 
-// ReadOpacity loads one opacity payload using the zero-based model index.
+// Grid returns the prepared atmosphere grid. Its selection indices match
+// the source records and can be passed to ReadOpacity.
+func (g *MOOGrid) Grid() atmosphere.Grid {
+	return g.grid
+}
+
+// ReadOpacity loads one opacity table by zero-based model index. It can be
+// used as the loader for [atmosphere.Grid.InterpolateWithOpacity] or
+// [atmosphere.Grid.InterpolateOpacityBatch].
 func (g *MOOGrid) ReadOpacity(index int) (atmosphere.Opacity, error) {
+	if g.r == nil {
+		return atmosphere.Opacity{}, fmt.Errorf("PFANT .moo grid is not initialized")
+	}
 	if index < 0 || index >= g.count {
 		return atmosphere.Opacity{}, fmt.Errorf(".moo model index %d outside [0, %d)", index, g.count)
 	}

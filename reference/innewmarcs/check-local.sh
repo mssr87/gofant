@@ -28,4 +28,4 @@ tar -xf "$work/fixtures.tar" -C "$work/models"
 tar -xf "$work/opacity.tar" -C "$work/opacity"
 cd "$root"
 GOFANT_LOCAL_REFERENCE="$work/models" GOFANT_LOCAL_OPACITY_REFERENCE="$work/opacity" GOFANT_LOCAL_MOO="$grid" \
-    go test -count=1 -v ./internal/pfantio -run '^TestInnewmarcsLocal'
+    go test -count=1 -v ./pfantio -run '^TestInnewmarcsLocal'
