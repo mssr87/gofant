@@ -38,19 +38,27 @@ func Bracket(grid []float64, x, tolerance float64) (lower, upper int, outside bo
 		}
 	}
 
-	last := len(grid) - 1
-	outside = grid[0]-x > tolerance || x-grid[last] > tolerance
+	lower, upper, outside = BracketSorted(len(grid), func(i int) float64 { return grid[i] }, x, tolerance)
+	return lower, upper, outside, nil
+}
+
+// BracketSorted applies Bracket's search to a nonempty, already validated
+// axis. at must return finite values in nondecreasing order. The target and
+// tolerance must satisfy the same requirements as Bracket.
+func BracketSorted(n int, at func(int) float64, x, tolerance float64) (lower, upper int, outside bool) {
+	last := n - 1
+	outside = at(0)-x > tolerance || x-at(last) > tolerance
 
 	// Skip points at least tolerance below x. The first remaining point
 	// either matches within tolerance or is the upper neighbor.
-	i := sort.Search(len(grid), func(i int) bool {
-		return x-grid[i] < tolerance
+	i := sort.Search(n, func(i int) bool {
+		return x-at(i) < tolerance
 	})
-	if i == len(grid) {
-		return last, last, outside, nil
+	if i == n {
+		return last, last, outside
 	}
-	if i == 0 || math.Abs(x-grid[i]) < tolerance {
-		return i, i, outside, nil
+	if i == 0 || math.Abs(x-at(i)) < tolerance {
+		return i, i, outside
 	}
-	return i - 1, i, outside, nil
+	return i - 1, i, outside
 }

@@ -1,0 +1,3 @@
+ innewmarcs grid file: '../grid.mod'
+ innewmarcs output file: 'modeles.mod'
+ innewmarcs indexes: '   5   5   5   5   5   5   5   5'

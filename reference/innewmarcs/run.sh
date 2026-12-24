@@ -1,0 +1,67 @@
+#!/bin/sh
+set -eu
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' 0
+cd "$work"
+
+run_case() {
+    name=$1
+    teff=$2
+    gravity=$3
+    metallicity=$4
+    mkdir "$name"
+    cd "$name"
+    cat > main.dat <<EOF
+Synthetic grid
+F 0.02 1 1 0.1
+1
+$teff $gravity $metallicity 0.08 0
+F 1
+$metallicity
+0
+flux
+5000 5001 1
+EOF
+    allow=F
+    if [ "$name" = outside ]; then
+        status=0
+        /reference/innewmarcs --opa F --asc F --explain T --allow F --fn_modgrid ../grid.mod > reject.log 2>&1 || status=$?
+        if [ "$status" -eq 0 ] || [ -e modeles.mod ] || ! grep -Fq "Use '--allow T' option to bypass this" reject.log; then
+            cat reject.log >&2
+            return 1
+        fi
+        printf '%s\n' "$status" > reject-status.txt
+        allow=T
+    fi
+    /reference/innewmarcs --opa F --asc F --explain T --allow "$allow" --fn_modgrid ../grid.mod > run.log 2>&1 || {
+        cat run.log >&2
+        return 1
+    }
+    if [ ! -s modeles.mod ] || [ ! -s innewmarcs_explain.txt ]; then
+        cat run.log >&2
+        return 1
+    fi
+    if [ "$allow" = T ] && ! grep -Fq 'is outside interval' run.log; then
+        cat run.log >&2
+        return 1
+    fi
+    cd ..
+}
+
+if [ "${1-}" = local ]; then
+    /reference/make_grid /input/grid.moo
+    run_case solar 5777 4.44 0
+    run_case off-grid 5625 2.75 -0.25
+    tar --mtime=@0 -cf - grid.mod solar/main.dat solar/modeles.mod solar/innewmarcs_explain.txt \
+        off-grid/main.dat off-grid/modeles.mod off-grid/innewmarcs_explain.txt
+    exit
+fi
+
+/reference/make_grid
+run_case exact 4200 2.5 0
+run_case off-grid 4700 3.25 -0.35
+run_case outside 4700 2.625 -0.35
+tar --mtime=@0 -cf - grid.mod exact/main.dat exact/modeles.mod exact/innewmarcs_explain.txt \
+    off-grid/main.dat off-grid/modeles.mod off-grid/innewmarcs_explain.txt \
+    outside/main.dat outside/modeles.mod outside/innewmarcs_explain.txt outside/reject-status.txt

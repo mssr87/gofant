@@ -29,6 +29,12 @@ go.work.sum
 # env file
 .env
 
+# Local MARCS opacity grids
+*.moo
+
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# macOS directory metadata
+.DS_Store
