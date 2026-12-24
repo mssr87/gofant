@@ -62,6 +62,29 @@ For repeated queries, prepare the same model slice once with
 `Interpolate` method for each target. The prepared grid owns a copy of the
 models and layers.
 
+## Interpolate a batch with opacity
+
+If you already have a prepared grid and a loader for its opacity tables,
+call `grid.InterpolateOpacityBatch` with a list of targets. Zero or one
+worker runs serially. Set `Workers` to opt into concurrent interpolation.
+
+```go
+err := grid.InterpolateOpacityBatch(ctx, targets,
+	atmosphere.OpacityBatchOptions{Workers: 4},
+	loadOpacity,
+	func(i int, result atmosphere.OpacityResult) error {
+		return saveResult(i, result.Model, result.Opacity)
+	},
+)
+```
+
+Here `loadOpacity` takes a model's zero-based grid index and returns its
+opacity table. It must support concurrent calls when using multiple workers.
+`saveResult` is your output callback. It runs in input order, once per
+successful target, and can write or hand off each result as it arrives.
+The batch stops on the first reported error or cancellation. Keeping every
+emitted result in your callback increases memory with the batch size.
+
 ## Run the MARCS grid comparison
 
 Download the [MARCS grid v1.0.0](https://data.mssr87.org/gofant/marcs/v1.0.0/grid.moo)

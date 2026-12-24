@@ -2,6 +2,7 @@ package pfantio
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,28 +32,43 @@ func TestInnewmarcsLocalOpacityReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"solar", "off-grid"} {
-		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join(root, name)
-			target := readReferenceTarget(t, filepath.Join(dir, "main.dat"))
-			wantIndices := readReferenceIndices(t, filepath.Join(dir, "innewmarcs_explain.txt"))
-			model, opacity, selection, err := grid.InterpolateWithOpacity(target, atmosphere.Options{}, moo.ReadOpacity)
+	dirs := []string{filepath.Join(root, "solar"), filepath.Join(root, "off-grid")}
+	targets := make([]atmosphere.Parameters, 8)
+	for i := range targets {
+		targets[i] = readReferenceTarget(t, filepath.Join(dirs[i%len(dirs)], "main.dat"))
+	}
+	for _, workers := range []int{1, 2, 4, 8} {
+		t.Run(fmt.Sprintf("workers-%d", workers), func(t *testing.T) {
+			emitted := 0
+			err := grid.InterpolateOpacityBatch(t.Context(), targets, atmosphere.OpacityBatchOptions{Workers: workers},
+				moo.ReadOpacity, func(index int, result atmosphere.OpacityResult) error {
+					if index != emitted {
+						t.Fatalf("emitted target %d, want %d", index, emitted)
+					}
+					emitted++
+					dir := dirs[index%len(dirs)]
+					wantIndices := readReferenceIndices(t, filepath.Join(dir, "innewmarcs_explain.txt"))
+					if result.Selection.Outside || result.Selection.Indices != wantIndices {
+						t.Fatalf("selection = %+v, want indices %v and an in-range target", result.Selection, wantIndices)
+					}
+					var output bytes.Buffer
+					if err := WriteModel(&output, result.Model); err != nil {
+						return err
+					}
+					assertReferenceBytes(t, dir, "modeles.mod", output.Bytes())
+					output.Reset()
+					if err := WriteOpacity(&output, result.Model, result.Opacity); err != nil {
+						return err
+					}
+					assertReferenceBytes(t, dir, "modeles.opa", output.Bytes())
+					return nil
+				})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if selection.Outside || selection.Indices != wantIndices {
-				t.Fatalf("selection = %+v, want indices %v and an in-range target", selection, wantIndices)
+			if emitted != len(targets) {
+				t.Fatalf("emitted %d targets, want %d", emitted, len(targets))
 			}
-			var output bytes.Buffer
-			if err := WriteModel(&output, model); err != nil {
-				t.Fatal(err)
-			}
-			assertReferenceBytes(t, dir, "modeles.mod", output.Bytes())
-			output.Reset()
-			if err := WriteOpacity(&output, model, opacity); err != nil {
-				t.Fatal(err)
-			}
-			assertReferenceBytes(t, dir, "modeles.opa", output.Bytes())
 		})
 	}
 }
