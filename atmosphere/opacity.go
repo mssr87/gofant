@@ -47,8 +47,14 @@ func (g Grid) InterpolateWithOpacity(target Parameters, options Options, load fu
 func (plan interpolationPlan) interpolateOpacity(models []Model, load func(int) (Opacity, error)) (Opacity, error) {
 	var result Opacity
 	var values [8][]float64
+	indices := plan.indices[:]
+	// A single model fills every corner, so each blend would copy its left
+	// input. Keep one owned copy of the aligned opacity table.
+	if slices.Equal(indices[:len(indices)-1], indices[1:]) {
+		indices = indices[:1]
+	}
 	loaded := make(map[int]int, len(values))
-	for i, index := range plan.indices {
+	for i, index := range indices {
 		if previous, ok := loaded[index]; ok {
 			values[i] = slices.Clone(values[previous])
 			continue
@@ -91,8 +97,10 @@ func (plan interpolationPlan) interpolateOpacity(models []Model, load func(int) 
 		copy(values[i][plan.count+width:], source.Scattering[first*waves:last*waves])
 		loaded[index] = i
 	}
-	if err := plan.blend(values); err != nil {
-		return Opacity{}, err
+	if len(indices) > 1 {
+		if err := plan.blend(values); err != nil {
+			return Opacity{}, err
+		}
 	}
 	endAbsorption := plan.count + plan.count*len(result.WavelengthsAngstrom)
 	result.StandardOpacity = values[0][:plan.count:plan.count]
