@@ -1,0 +1,45 @@
+{
+  "upstream_commit": "49f397fa38a3e2917e4167a387bb716bd089638d",
+  "tolerance": "3EE4F8B580000000",
+  "weights": [
+    {"name":"left_endpoint","a":"4000000000000000","b":"4018000000000000","x":"4000000000000000","want":"3FF0000000000000"},
+    {"name":"right_endpoint","a":"4000000000000000","b":"4018000000000000","x":"4018000000000000","want":"0000000000000000"},
+    {"name":"interior_rounding","a":"0000000000000000","b":"4008000000000000","x":"3FF0000000000000","want":"3FE5555555555555"},
+    {"name":"descending","a":"4018000000000000","b":"4000000000000000","x":"4008000000000000","want":"3FD0000000000000"},
+    {"name":"extrapolate_below","a":"4000000000000000","b":"4018000000000000","x":"3FF0000000000000","want":"3FF4000000000000"},
+    {"name":"extrapolate_above","a":"4000000000000000","b":"4018000000000000","x":"401C000000000000","want":"BFD0000000000000"},
+    {"name":"coincident","a":"4000000000000000","b":"4000000000000000","x":"4008000000000000","want":"3FF0000000000000"},
+    {"name":"width_just_below_tolerance","a":"0000000000000000","b":"3EE4F8B57FFFFFFF","x":"3EE4F8B57FFFFFFF","want":"3FF0000000000000"},
+    {"name":"width_at_tolerance","a":"0000000000000000","b":"3EE4F8B580000000","x":"3EE4F8B580000000","want":"0000000000000000"},
+    {"name":"width_just_above_tolerance","a":"0000000000000000","b":"3EE4F8B580000001","x":"3ED4F8B580000001","want":"3FE0000000000000"}
+  ],
+  "blends": [
+    {"name":"interior_vector","a":["4000000000000000","4020000000000000"],"b":["4018000000000000","C010000000000000"],"weight":"3FE8000000000000","want":["4008000000000000","4014000000000000"]},
+    {"name":"complement_rounding","a":["0000000000000000"],"b":["3FF0000000000000"],"weight":"3FE5555555555555","want":["3FD5555555555556"]},
+    {"name":"separate_product_rounding","a":["3FF0000000000001"],"b":["C008000000000002"],"weight":"3FE8000000000000","want":["0000000000000000"]},
+    {"name":"weight_one_copies_first","a":["8000000000000000","4045000000000000"],"b":["0000000000000000","7FF8000000000000"],"weight":"3FF0000000000000","want":["8000000000000000","4045000000000000"]},
+    {"name":"nearly_equal_copies_first","a":["8000000000000000","4045000000000000"],"b":["0000000000000000","7FF8000000000000"],"weight":"3FF0000000000000","want":["8000000000000000","4045000000000000"]},
+    {"name":"right_endpoint","a":["4000000000000000","4020000000000000"],"b":["4018000000000000","C010000000000000"],"weight":"0000000000000000","want":["4018000000000000","C010000000000000"]},
+    {"name":"extrapolate","a":["4000000000000000","4020000000000000"],"b":["4018000000000000","C010000000000000"],"weight":"BFD0000000000000","want":["401C000000000000","C01C000000000000"]}
+  ],
+  "brackets": [
+    {"name":"interior","grid":["40AF400000000000","40B1940000000000","40B3880000000000"],"x":"40B25C0000000000","lower":2,"upper":3,"allow":false,"diagnostic":"none"},
+    {"name":"exact_first","grid":["0000000000000000","3FF0000000000000"],"x":"0000000000000000","lower":1,"upper":1,"allow":false,"diagnostic":"none"},
+    {"name":"exact_interior","grid":["BFF0000000000000","0000000000000000","3FF0000000000000"],"x":"0000000000000000","lower":2,"upper":2,"allow":false,"diagnostic":"none"},
+    {"name":"exact_last","grid":["BFF0000000000000","0000000000000000"],"x":"0000000000000000","lower":2,"upper":2,"allow":false,"diagnostic":"none"},
+    {"name":"just_within_from_below","grid":["BFF0000000000000","0000000000000000","3FF0000000000000"],"x":"BEE4F8B57FFFFFFF","lower":2,"upper":2,"allow":false,"diagnostic":"none"},
+    {"name":"just_within_from_above","grid":["BFF0000000000000","0000000000000000","3FF0000000000000"],"x":"3EE4F8B57FFFFFFF","lower":2,"upper":2,"allow":false,"diagnostic":"none"},
+    {"name":"at_match_tolerance_below","grid":["BFF0000000000000","0000000000000000","3FF0000000000000"],"x":"BEE4F8B580000000","lower":1,"upper":2,"allow":false,"diagnostic":"none"},
+    {"name":"at_match_tolerance_above","grid":["BFF0000000000000","0000000000000000","3FF0000000000000"],"x":"3EE4F8B580000000","lower":2,"upper":3,"allow":false,"diagnostic":"none"},
+    {"name":"first_of_overlapping_matches","grid":["0000000000000000","3EE4F8B57FFFFFFF","3FF0000000000000"],"x":"3EE4F8B57FFFFFFF","lower":1,"upper":1,"allow":false,"diagnostic":"none"},
+    {"name":"first_duplicate","grid":["0000000000000000","0000000000000000","3FF0000000000000"],"x":"0000000000000000","lower":1,"upper":1,"allow":false,"diagnostic":"none"},
+    {"name":"single_point_inside","grid":["0000000000000000"],"x":"3EE4F8B57FFFFFFF","lower":1,"upper":1,"allow":false,"diagnostic":"none"},
+    {"name":"at_lower_range_tolerance","grid":["0000000000000000","3FF0000000000000"],"x":"BEE4F8B580000000","lower":1,"upper":1,"allow":false,"diagnostic":"none"},
+    {"name":"at_upper_range_tolerance","grid":["BFF0000000000000","0000000000000000"],"x":"3EE4F8B580000000","lower":2,"upper":2,"allow":false,"diagnostic":"none"},
+    {"name":"outside_below_allowed","grid":["0000000000000000","3FF0000000000000"],"x":"BEE4F8B580000001","lower":1,"upper":1,"allow":true,"diagnostic":"warning"},
+    {"name":"outside_below_disallowed","grid":["0000000000000000","3FF0000000000000"],"x":"BEE4F8B580000001","lower":1,"upper":1,"allow":false,"diagnostic":"reject"},
+    {"name":"outside_above_allowed","grid":["BFF0000000000000","0000000000000000"],"x":"3EE4F8B580000001","lower":2,"upper":2,"allow":true,"diagnostic":"warning"},
+    {"name":"outside_above_disallowed","grid":["BFF0000000000000","0000000000000000"],"x":"3EE4F8B580000001","lower":2,"upper":2,"allow":false,"diagnostic":"reject"},
+    {"name":"single_point_outside","grid":["0000000000000000"],"x":"3EE4F8B580000001","lower":1,"upper":1,"allow":true,"diagnostic":"warning"}
+  ]
+}
