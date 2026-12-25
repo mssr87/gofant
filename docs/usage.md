@@ -64,10 +64,12 @@ models and layers.
 
 ## Load a PFANT grid
 
-Download the [MARCS grid v1.0.0](https://data.mssr87.org/gofant/marcs/v1.0.0/grid.moo)
+Download the [MARCS grid v1.0.0](https://data.mssr87.org/gofant/marcs/grid/barbuy-pfant/v1.0.0/grid.moo)
 and save it as `grid.moo` in the repository root. The download is 241 MiB
 and Git ignores the repository-root `grid.moo`. Use `shasum -a 256 grid.moo` to verify it
-against the [dataset manifest](https://data.mssr87.org/gofant/manifest.json).
+against `marcs/grid/barbuy-pfant` version `v1.0.0` in the
+[dataset manifest](https://data.mssr87.org/gofant/manifest.json).
+See [dataset provenance](datasets.md) for the upstream sources.
 
 Save this example as `/tmp/gofant-grid-example.go` and run
 `go run /tmp/gofant-grid-example.go` from the repository root.
