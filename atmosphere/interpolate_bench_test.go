@@ -35,7 +35,7 @@ func benchmarkGrid() ([]Model, []Parameters) {
 	layers := make([]Layer, 56)
 	for i := range layers {
 		layers[i] = Layer{
-			HydrogenDensity:  1e10 + float64(i)*1e9,
+			HydrogenColumn:   1e10 + float64(i)*1e9,
 			Theta:            1.2 - float64(i)*0.01,
 			ElectronPressure: 1 + float64(i)*0.1,
 			GasPressure:      100 + float64(i)*10,

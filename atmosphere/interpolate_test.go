@@ -73,7 +73,7 @@ func depthModel(gravity float64, depths ...float64) Model {
 		Layers:     make([]Layer, len(depths)),
 	}
 	for i, depth := range depths {
-		model.Layers[i] = Layer{HydrogenDensity: 10, Theta: 1, ElectronPressure: 1, GasPressure: 1, LogTauRoss: depth}
+		model.Layers[i] = Layer{HydrogenColumn: 10, Theta: 1, ElectronPressure: 1, GasPressure: 1, LogTauRoss: depth}
 	}
 	return model
 }

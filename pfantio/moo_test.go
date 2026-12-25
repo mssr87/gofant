@@ -130,7 +130,7 @@ func makeOpacityTestGrid(t *testing.T) []byte {
 			depth := -2 + float64(j+min(i, 1)-1)/10
 			pressure := float64(2 * (j + 1 + min(i, 1)))
 			model.Layers[j] = atmosphere.Layer{
-				HydrogenDensity: 10, Theta: 1, ElectronPressure: pressure, GasPressure: 2 * pressure, LogTauRoss: depth,
+				HydrogenColumn: 10, Theta: 1, ElectronPressure: pressure, GasPressure: 2 * pressure, LogTauRoss: depth,
 			}
 		}
 		var header bytes.Buffer

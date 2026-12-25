@@ -67,3 +67,54 @@ flag and returns an error by default. Callers can opt into PFANT's endpoint
 selection with `AllowOutside` and decide how to report the condition. The
 scientific library can therefore be used without a logger or process exit.
 [Reference cases for both settings](../reference/innewmarcs/README.md) · [Validation issue #5](https://github.com/mssr87/gofant/issues/5)
+
+## Keep hydrogen partition interpolation inside its table
+
+When `hydro2` uses its hydrogen partition table, it interpolates over three
+neighboring values per axis. PFANT can select values past the table at
+some exact knots near the edge. GoFANT keeps the three-point stencil inside
+the table and reproduces the tabulated value at the knot. It returns an error
+if a layer needs the table and its coordinates are outside it.
+[PFANT table and interpolation source](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L1770-L1846) · [Solar H-alpha reference](../reference/hydro2/README.md)
+
+## Preserve the Stark regime dependency between layers
+
+PFANT uses the upper hydrogen level squared in the first layer's Stark
+regime limit. Before convolving that layer, it overwrites the same variable
+with twice the layer's Doppler width. The next layer uses that new value in
+its limit. GoFANT carries the value explicitly in outer-to-inner layer order.
+Reusing the original upper-level value for every layer changed the computed
+Stark profiles from the second layer onward in both solar reference lines.
+The resulting dependency belongs to the pinned implementation. Its physical
+intent has yet to be verified.
+[PFANT Stark regime formula](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L989-L1004) · [Doppler width assignment](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L1345-L1354) · [Solar hydrogen reference](../reference/hydro2/README.md)
+
+## Prepare hydrogen equilibrium once per atmosphere
+
+PFANT applies the model's alpha enhancement to the loaded abundances in
+place each time `hydro2` runs a line. GoFANT applies it to local weights
+derived from the original table, so one prepared density profile can serve
+multiple lines with the same composition. GoFANT uses the model's
+metallicity for the equilibrium calculation. PFANT reads that value from
+`main.dat` and can accept a different metallicity from the model header.
+GoFANT also keeps the pinned helium cutoff's dependency on the preceding
+layer within a calculation. Each Go line matches its fresh Fortran reference
+with alpha enhancement enabled. The second line in a single Fortran process
+differs from the fresh run because Fortran applies the adjustment again.
+[PFANT abundance preparation](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L705-L748) · [PFANT ionization cutoffs](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L6835-L6875) · [Hydrogen reference](../reference/hydro2/README.md)
+
+## Write hydrogen profile headers from the atmosphere
+
+GoFANT uses the supplied atmosphere for the effective temperature, gravity,
+and metallicity in the profile header. PFANT takes those three fields from
+`main.dat`. The pinned synthesis reader uses the header as descriptive text
+and reads the layer count, wavelengths, and depths from subsequent records.
+[PFANT profile writer](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L650-L661) · [PFANT synthesis reader](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L5089-L5101)
+
+## Report undefined hydrogen impact integration as an error
+
+The pinned Griem impact integral reaches its quadrature loops without a
+defined integration count when beta plus gamma reaches 20. GoFANT returns
+an error in that branch. It also reports requests outside the free-free
+Gaunt table, where PFANT can continue with an undefined table value.
+[PFANT impact integral](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L140-L177) · [PFANT continuum table lookup](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L7108-L7165)

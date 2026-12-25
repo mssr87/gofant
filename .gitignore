@@ -32,8 +32,10 @@ go.work.sum
 # Local Cloudflare Wrangler state
 .wrangler/
 
-# Local MARCS opacity grids
-*.moo
+# PFANT datasets downloaded into the repository root
+/grid.moo
+/absoru2.dat
+/hmap.dat
 
 # Editor/IDE
 # .idea/

@@ -34,7 +34,7 @@ func TestReadMOOGridInterpolatesWithLazyOpacity(t *testing.T) {
 	}
 	for i := range model.Layers {
 		model.Layers[i] = atmosphere.Layer{
-			HydrogenDensity: 10, Theta: 1, ElectronPressure: 2,
+			HydrogenColumn: 10, Theta: 1, ElectronPressure: 2,
 			GasPressure: 4, LogTauRoss: -5 + float64(i)/8,
 		}
 	}

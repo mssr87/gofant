@@ -64,7 +64,7 @@ func decodeModelRecord(record []byte, count int) atmosphere.Model {
 	for i := range model.Layers {
 		data := record[modHeaderSize+i*modLayerSize:]
 		model.Layers[i] = atmosphere.Layer{
-			HydrogenDensity:  modFloat(data),
+			HydrogenColumn:   modFloat(data),
 			Theta:            modFloat(data[4:]),
 			ElectronPressure: modFloat(data[8:]),
 			GasPressure:      modFloat(data[12:]),
@@ -96,7 +96,7 @@ func WriteModel(w io.Writer, model atmosphere.Model) error {
 	copy(record[44:64], model.AbundanceTitle)
 	for i, layer := range model.Layers {
 		data := record[modHeaderSize+i*modLayerSize:]
-		for j, value := range [...]float64{layer.HydrogenDensity, layer.Theta, layer.ElectronPressure, layer.GasPressure, layer.LogTauRoss} {
+		for j, value := range [...]float64{layer.HydrogenColumn, layer.Theta, layer.ElectronPressure, layer.GasPressure, layer.LogTauRoss} {
 			putModFloat(data[j*4:], value)
 		}
 	}

@@ -24,7 +24,7 @@ func modelAt(temperature, electronPressure float64) atmosphere.Model {
 			FeH:           0,
 		},
 		Layers: []atmosphere.Layer{{
-			HydrogenDensity:  1e10,
+			HydrogenColumn:  1e10,
 			Theta:            1,
 			ElectronPressure: electronPressure,
 			GasPressure:      100 * electronPressure,
@@ -66,7 +66,7 @@ models and layers.
 
 Download the [MARCS grid v1.0.0](https://data.mssr87.org/gofant/marcs/v1.0.0/grid.moo)
 and save it as `grid.moo` in the repository root. The download is 241 MiB
-and Git ignores `.moo` files. Use `shasum -a 256 grid.moo` to verify it
+and Git ignores the repository-root `grid.moo`. Use `shasum -a 256 grid.moo` to verify it
 against the [dataset manifest](https://data.mssr87.org/gofant/manifest.json).
 
 Save this example as `/tmp/gofant-grid-example.go` and run
@@ -126,6 +126,58 @@ registration step.
 
 Use `pfantio.WriteModel` or `pfantio.WriteOpacity` with an `io.Writer`
 to encode the results.
+
+## Calculate a hydrogen line profile
+
+Load PFANT's `absoru2.dat` ionization table with
+`pfantio.ReadIonizationTable` and its `hmap.dat` line catalog with
+`pfantio.ReadHydrogenMap`. Git ignores downloaded copies of both files
+at the repository root. The line-map reader accepts the stock catalog's
+split `H5 8` filename as `H58`. Call `hydrogen.CalculateProfiles` with the
+table, an atmosphere model, and the transitions from PFANT's line map.
+Supply either one uniform microturbulence velocity in km/s or one velocity
+per layer from the outermost layer inward. The calculation uses PFANT's
+default abundance divisor unless you set `ProfileOptions.AbundanceDivisor`.
+Profiles are calculated serially by default. Set `ProfileOptions.Workers`
+to compute independent transitions concurrently while keeping output in the
+requested order.
+
+For example, given `model` and `table`, calculate solar H-alpha with
+1 km/s microturbulence and write it to an open `io.Writer` named `out`.
+
+```go
+profiles, err := hydrogen.CalculateProfiles(model, table, []hydrogen.Transition{
+	{LowerLevel: 2, UpperLevel: 3, CenterAngstrom: 6562.817, ExcitationEV: 10.199, C1: 2442.326},
+}, hydrogen.ProfileOptions{MicroturbulenceKMS: []float64{1}})
+if err != nil {
+	return err
+}
+profile := profiles[0]
+return pfantio.WriteHydrogenProfile(out, model, profile.WavelengthsAngstrom, profile.Depth)
+```
+
+To pass the file to PFANT, use the filename listed for the transition in
+`hmap.dat`, such as `thalpha`. Each in-memory profile contains dimensionless
+optical depths with wavelength varying fastest within each layer.
+
+When constructing a model directly, use `atmosphere.Layer.HydrogenColumn`
+for PFANT's hydrogen column depth coordinate. This field was named
+`HydrogenDensity` in the earlier SDK. Neutral atomic hydrogen density is
+the local concentration computed by `equilibrium.NeutralHydrogen`.
+
+For PFANT input files, use `pfantio.ReadHydrogenConfig` for `main.dat`
+and `pfantio.ReadHydrogenMap` for `hmap.dat`. Use the config's
+`HydrogenLines` method to select transitions whose wings overlap the
+wavelength interval. To reproduce PFANT when the config and atmosphere
+metadata differ, copy the config's `Parameters` onto the model before
+calculating and writing profiles. Use `hydrogen.SampleMicroturbulence`
+for a depth-dependent velocity. Linear interpolation is the PFANT default.
+
+Use `hydrogen.CalculateProfilesWithFlux` to compute continuum opacity and
+return continuum, line, and normalized fluxes alongside the profiles.
+`FluxOptions` selects disk-integrated flux or intensity at a given position
+on the disk. `BroadeningOptions.GriemImpact` enables the Griem correction
+and `BroadeningOptions.DisableResonance` turns off resonance damping.
 
 ## Interpolate a batch with opacity
 

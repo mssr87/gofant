@@ -1,7 +1,8 @@
 # GoFANT project overview
 
 The current implementation covers the models-only `grid.mod` path and the
-`grid.moo` opacity path of `innewmarcs`. Run `go test ./...` for the
+`grid.moo` opacity path of `innewmarcs` and hydrogen profiles and flux
+diagnostics from `hydro2`. Run `go test ./...` for the
 synthetic checks. If you have a local `grid.moo`, you can also run the
 [opt-in MARCS grid comparison](../reference/innewmarcs/README.md#local-marcs-grid-validation).
 
@@ -28,7 +29,7 @@ behind behavioral differences and the evidence used to verify them.
 
 1. **Numerical primitives.** Establish shared bracketing and interpolation and compare them with pinned PFANT.
 2. **`innewmarcs`.** Interpolate stellar atmosphere models and opacity tables, which describe how matter absorbs and scatters radiation.
-3. **`hydro2` (next).** Generate hydrogen line profiles from an atmosphere model. Trace the inputs and outputs of one profile and capture a pinned Fortran reference for it.
+3. **`hydro2`.** Generate hydrogen line profiles and flux diagnostics with both Stark options, optional resonance damping, and uniform or depth-dependent microturbulence. The SDK reads PFANT inputs and writes the profile files used by synthesis. [Hydrogen reference](../reference/hydro2/README.md)
 4. **`pfant`.** Combine atmosphere models and spectral line data to synthesize stellar spectra.
 5. **`nulbad`.** Broaden and resample spectra.
 6. **Orchestration.** Connect the stages through high-level SDK and CLI entry points.

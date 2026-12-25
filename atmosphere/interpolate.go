@@ -29,7 +29,9 @@ type Parameters struct {
 // LogTauRoss is the base-10 log of Rosseland optical depth, a measure of
 // how much the material above the layer blocks radiation.
 type Layer struct {
-	HydrogenDensity  float64
+	// HydrogenColumn is PFANT's nh depth coordinate for integrating optical
+	// depth. It measures a column, distinct from the local density per volume.
+	HydrogenColumn   float64
 	Theta            float64
 	ElectronPressure float64
 	GasPressure      float64
@@ -285,8 +287,8 @@ func (plan interpolationPlan) interpolateLayers(grid []Model, target Parameters)
 		layers := grid[index].Layers[start : start+count]
 		values[i] = scratch[i*modelWidth : (i+1)*modelWidth]
 		for j, layer := range layers {
-			if !(layer.HydrogenDensity > 0 && layer.ElectronPressure > 0 && layer.GasPressure > 0) ||
-				!finite(layer.HydrogenDensity) || !finite(layer.ElectronPressure) || !finite(layer.GasPressure) ||
+			if !(layer.HydrogenColumn > 0 && layer.ElectronPressure > 0 && layer.GasPressure > 0) ||
+				!finite(layer.HydrogenColumn) || !finite(layer.ElectronPressure) || !finite(layer.GasPressure) ||
 				!finite(layer.Theta) || !finite(layer.LogTauRoss) {
 				return Model{}, fmt.Errorf("grid model %d has invalid layer values at aligned layer %d", index, j)
 			}
@@ -298,7 +300,7 @@ func (plan interpolationPlan) interpolateLayers(grid []Model, target Parameters)
 				return Model{}, fmt.Errorf("grid model %d has log optical depth %g at aligned layer %d, want %g", index, layer.LogTauRoss, j, wantDepth)
 			}
 			k := j * layerWidth
-			values[i][k] = math.Log10(layer.HydrogenDensity)
+			values[i][k] = math.Log10(layer.HydrogenColumn)
 			values[i][k+1] = layer.Theta
 			values[i][k+2] = math.Log10(layer.ElectronPressure)
 			values[i][k+3] = math.Log10(layer.GasPressure)
@@ -315,7 +317,7 @@ func (plan interpolationPlan) interpolateLayers(grid []Model, target Parameters)
 		k := i * layerWidth
 		v := values[0]
 		result.Layers[i] = Layer{
-			HydrogenDensity:  math.Pow(10, v[k]),
+			HydrogenColumn:   math.Pow(10, v[k]),
 			Theta:            v[k+1],
 			ElectronPressure: math.Pow(10, v[k+2]),
 			GasPressure:      math.Pow(10, v[k+3]),
