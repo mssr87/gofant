@@ -24,8 +24,17 @@ import (
 func CalculateSpectrumRange(model atmosphere.Model, opacity atmosphere.Opacity, ionization equilibrium.IonizationTable,
 	span Interval, intervalWidthAngstrom float64, options SpectrumOptions,
 ) (Spectrum, error) {
+	return CalculateSpectrumRangeContext(context.Background(), model, opacity, ionization, span, intervalWidthAngstrom, options, BlockOptions{})
+}
+
+// CalculateSpectrumRangeContext is CalculateSpectrumRange with cancellation and
+// a worker limit. It uses the same ordering and interval boundary handling.
+func CalculateSpectrumRangeContext(ctx context.Context, model atmosphere.Model, opacity atmosphere.Opacity,
+	ionization equilibrium.IonizationTable, span Interval, intervalWidthAngstrom float64,
+	options SpectrumOptions, execution BlockOptions,
+) (Spectrum, error) {
 	var result Spectrum
-	err := StreamSpectrumBlocks(context.Background(), model, opacity, ionization, span, intervalWidthAngstrom, options, BlockOptions{},
+	err := StreamSpectrumBlocks(ctx, model, opacity, ionization, span, intervalWidthAngstrom, options, execution,
 		func(index, count int, block Spectrum) error {
 			stop := len(block.WavelengthsAngstrom)
 			if index+1 < count {

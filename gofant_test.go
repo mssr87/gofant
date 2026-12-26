@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package gofant_test
+
+import (
+	"context"
+	"errors"
+	"math"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/mssr87/gofant"
+	"github.com/mssr87/gofant/atmosphere"
+	"github.com/mssr87/gofant/atomic"
+	"github.com/mssr87/gofant/equilibrium"
+	"github.com/mssr87/gofant/hydrogen"
+	"github.com/mssr87/gofant/spectrum"
+	"github.com/mssr87/gofant/synthesis"
+)
+
+func TestRunMatchesStageComposition(t *testing.T) {
+	target := atmosphere.Parameters{TemperatureK: 4275, LogGravityCGS: 1.55, FeH: -.54}
+	model := atmosphere.Model{Parameters: target, HeliumAbundance: .085, Layers: make([]atmosphere.Layer, 5)}
+	opacity := atmosphere.Opacity{
+		StandardWavelengthAngstrom: 5000,
+		WavelengthsAngstrom:        []float64{6500, 6600},
+		StandardOpacity:            make([]float64, 5),
+		Absorption:                 make([]float64, 10),
+		Scattering:                 make([]float64, 10),
+		Abundances:                 [92]float64{12, 10.93},
+	}
+	for i := range model.Layers {
+		model.Layers[i] = atmosphere.Layer{
+			HydrogenColumn: float64(i+1) * 1e25, Theta: 1.2 - .1*float64(i),
+			ElectronPressure: 1, GasPressure: float64(i + 1), LogTauRoss: float64(i) - 4,
+		}
+		opacity.Scattering[2*i], opacity.Scattering[2*i+1] = 1, 1
+	}
+	grid, err := atmosphere.NewGrid([]atmosphere.Model{model})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := hydrogen.Transition{LowerLevel: 2, UpperLevel: 3, CenterAngstrom: 6562.817, ExcitationEV: 10.199, C1: 2442.326}
+	// The second transition is outside the window and has no line data.
+	loads := 0
+	inputs := gofant.Inputs{
+		Grid: grid,
+		LoadOpacity: func(index int) (atmosphere.Opacity, error) {
+			if index != 0 {
+				t.Fatalf("unexpected grid index %d", index)
+			}
+			loads++
+			return opacity, nil
+		},
+		Ionization: equilibrium.IonizationTable{
+			HeliumPerHydrogen: .085, MetalsPerHydrogen: .003,
+			Metals: []equilibrium.Metal{{
+				LogAbundance: 8.66, AtomicMass: 16, Ionization: []equilibrium.IonizationStage{{EnergyEV: 13.61}},
+			}},
+		},
+		HydrogenLines: []hydrogen.Transition{line, {CenterAngstrom: 4340}},
+		AtomicLines: []atomic.Transition{{
+			Element: "FE", IonizationStage: 1, WavelengthAngstrom: 6559, ExcitationEV: 1, LogGF: -1, HydrogenBroadening: 1e-31,
+		}},
+		AtomicPartitions: map[string]atomic.PartitionTable{"FE": {
+			AtomicMass: 56, IonizationEV: [2]float64{7.9, 16.2}, StartTheta: .5, StepTheta: .3,
+			LogPartition: [3][]float64{{1, .9, .8, .7}, {1.1, 1, .9, .8}, {.3, .2, .1, 0}},
+		}},
+	}
+	options := gofant.RunOptions{
+		Target: target, Span: synthesis.Interval{StartAngstrom: 6556, EndAngstrom: 6572, StepAngstrom: .125},
+		IntervalWidthAngstrom: 4, MicroturbulenceKMS: []float64{1},
+		Composition: gofant.Composition{AbundancesPerHydrogen: map[string]float64{"FE": 1e-6}, AbundanceOffsetDex: .3},
+		Broadening:  &gofant.Broadening{StepAngstrom: .25, FWHMAngstrom: .5},
+	}
+	got, err := inputs.Run(t.Context(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Selection != (atmosphere.Selection{}) || loads != 1 {
+		t.Fatalf("unexpected selection %+v or opacity load count %d", got.Selection, loads)
+	}
+
+	model, opacity, _, err = grid.InterpolateWithOpacity(target, atmosphere.Options{}, func(int) (atmosphere.Opacity, error) {
+		return opacity, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := hydrogen.CalculateProfiles(model, inputs.Ionization, []hydrogen.Transition{line},
+		hydrogen.ProfileOptions{MicroturbulenceKMS: options.MicroturbulenceKMS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := synthesis.CalculateSpectrumRange(model, opacity, inputs.Ionization, options.Span, options.IntervalWidthAngstrom,
+		synthesis.SpectrumOptions{
+			HydrogenProfiles: profiles,
+			Atomic: &synthesis.AtomicOptions{
+				Transitions: inputs.AtomicLines, Partitions: inputs.AtomicPartitions,
+				AbundancesPerHydrogen: map[string]float64{"FE": 1e-6 * math.Pow(10, .3)},
+				MicroturbulenceKMS:    options.MicroturbulenceKMS,
+			},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Spectrum, want) {
+		t.Fatal("pipeline spectrum differs from the stage calls")
+	}
+	if slices.Min(got.Spectrum.Normalized) >= 1 {
+		t.Fatal("spectrum is missing absorption")
+	}
+	for _, column := range []struct {
+		raw, broadened []float64
+	}{
+		{want.Flux, got.Broadened.Flux},
+		{want.Continuum, got.Broadened.Continuum},
+		{want.Normalized, got.Broadened.Normalized},
+	} {
+		processed, err := spectrum.Process(spectrum.Uniform{
+			StartAngstrom: options.Span.StartAngstrom, StepAngstrom: options.Span.StepAngstrom, Values: column.raw,
+		}, spectrum.Options{StepAngstrom: .25, FWHMAngstrom: .5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(column.broadened, processed.Values) || !slices.Equal(got.Broadened.WavelengthsAngstrom, processed.WavelengthsAngstrom) {
+			t.Fatal("pipeline broadening differs from processing each column directly")
+		}
+	}
+
+	options.Workers = 4
+	parallel, err := inputs.Run(t.Context(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(parallel, got) {
+		t.Fatal("worker count changed the result")
+	}
+	if options.Composition.AbundancesPerHydrogen["FE"] != 1e-6 {
+		t.Fatal("run modified the input abundances")
+	}
+}
+
+func TestRunCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	inputs := gofant.Inputs{LoadOpacity: func(int) (atmosphere.Opacity, error) {
+		t.Fatal("canceled run loaded opacity")
+		return atmosphere.Opacity{}, nil
+	}}
+	_, err := inputs.Run(ctx, gofant.RunOptions{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+}

@@ -4,8 +4,9 @@ A modern Go reimplementation of PFANT for efficient, parallel stellar spectral s
 ## Use the Go SDK
 
 GoFANT covers the workflow from MARCS atmosphere models to broadened
-spectra. Each stage is available as a Go package and can be used on its
-own. Callers connect the stages through the SDK.
+spectra. Use the [pipeline API](docs/usage.md#run-the-full-pipeline) to
+generate a spectrum from a target and prepared inputs. Each stage is also
+available as a Go package.
 
 | PFANT stage | Go package | What it does |
 | --- | --- | --- |
@@ -14,15 +15,20 @@ own. Callers connect the stages through the SDK.
 | `pfant` | `synthesis` | [Synthesize spectra](docs/usage.md#calculate-a-continuum-spectrum) with continuum, hydrogen, atomic, and molecular absorption. [Stream wavelength blocks](docs/usage.md#stream-spectrum-files-with-bounded-parallelism) with a configurable worker limit. |
 | `nulbad` | `spectrum` | [Resample and broaden a spectrum](docs/usage.md#broaden-and-resample-a-pfant-spectrum), with optional conversion of absolute flux to per-angstrom units. |
 
-Use Go 1.27.5 or later. Add the synthesis package to your Go module with
+Use Go 1.27.5 or later. Add GoFANT to your Go module with
 
 ```sh
-go get github.com/mssr87/gofant/synthesis
+go get github.com/mssr87/gofant
 ```
 
-The [SDK guide](docs/usage.md) shows the inputs for each stage and the
-`pfantio` adapters for legacy PFANT files. Download the shared inputs and
-example run settings from the [dataset manifest](https://data.mssr87.org/gofant/manifest.json).
+Run an example with hosted inputs from a checkout.
+
+```sh
+go run ./examples/arcturus
+```
+
+The [SDK guide](docs/usage.md#run-the-full-pipeline) lists all six examples,
+the inputs for each stage, and the `pfantio` adapters for legacy PFANT files.
 [Dataset provenance](docs/datasets.md)
 
 ## Verify the results

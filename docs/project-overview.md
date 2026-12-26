@@ -2,8 +2,8 @@
 
 The Go SDK covers the four PFANT stages from atmosphere interpolation to
 broadened spectra. Callers can use stages independently and exchange
-PFANT-compatible files with `pfantio`. High-level orchestration and a
-standalone CLI are future milestones.
+PFANT-compatible files with `pfantio` or run the full workflow in memory
+through `gofant.Inputs.Run`. A standalone CLI is a future milestone.
 [SDK usage](usage.md) · [Pinned PFANT comparisons](pfant-comparisons.md)
 
 The scientific packages work with typed models, catalogs, and spectra.
@@ -20,7 +20,7 @@ intervals, and broadening.
 3. **`hydro2`.** Generate hydrogen line profiles and flux diagnostics with both Stark options, optional resonance damping, and uniform or depth-dependent microturbulence. The SDK reads PFANT inputs and writes the profile files used by synthesis. [Hydrogen reference](../reference/hydro2/README.md)
 4. **`pfant`.** Combine atmosphere models with hydrogen, atomic, and molecular line data. The SDK supports bounded parallel synthesis over wavelength intervals and can stream legacy spectrum files. [Synthesis reference](../reference/pfant/README.md)
 5. **`nulbad`.** Resample spectra, optionally convert absolute flux to per-angstrom units, and apply Gaussian broadening. [SDK usage](usage.md#broaden-and-resample-a-pfant-spectrum)
-6. **Orchestration.** Connect the stages through high-level SDK and CLI entry points.
+6. **Orchestration.** Run the four stages with one typed SDK call and reuse the prepared inputs for later targets. [Pipeline usage](usage.md#run-the-full-pipeline)
 
 See the [session check-ins](progress/README.md) for completed work, evidence, and open items.
 

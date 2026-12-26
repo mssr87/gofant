@@ -1,11 +1,67 @@
 # Using GoFANT
 
-Use the SDK stages individually or connect them in PFANT pipeline order.
+Run the full pipeline in memory or use the SDK stages individually.
 
+- [Run the full pipeline](#run-the-full-pipeline)
 - [Interpolate a MARCS atmosphere](#load-a-pfant-grid)
 - [Calculate hydrogen line profiles](#calculate-a-hydrogen-line-profile)
 - [Synthesize spectra](#calculate-a-continuum-spectrum) and [write PFANT files](#write-pfant-spectrum-files)
 - [Broaden and resample a spectrum](#broaden-and-resample-a-pfant-spectrum)
+
+## Run the full pipeline
+
+Use `gofant.Inputs.Run(ctx, options)` to interpolate an atmosphere and
+opacity, calculate hydrogen profiles, synthesize a spectrum, and optionally
+broaden it. Prepare `gofant.Inputs` once and reuse it for later targets.
+The grid, loaded tables, and line catalogs are shared read-only. Keep
+the opacity source open for the lifetime of your runs.
+
+Set the atmosphere target, synthesis wavelength span and interval width,
+and the star's composition in `gofant.RunOptions`. The atmosphere target's
+`FeH` selects a MARCS model. `Composition.AbundanceOffsetDex` scales the
+supplied atomic abundances and molecular-equilibrium table. When using
+`pfantio.ReadAtomicAbundances`, pass an offset of zero so the pipeline
+applies the requested offset once. Omit a line catalog for a run without
+that absorption source. Workers default to one and bound concurrency
+within a run.
+
+The result contains a raw spectrum and, when requested, a broadened
+spectrum. Each of the three columns is broadened independently. Absolute
+values use the synthesis units of unscaled cgs flux or intensity per hertz.
+The in-memory handoffs retain full precision. For comparisons that depend
+on PFANT file rounding, use the legacy adapters and the reference harness.
+
+From the repository root, run any of PFANT's six bundled stellar setups.
+The examples stream their inputs over HTTPS without writing dataset files
+locally. The [dataset manifest](https://data.mssr87.org/gofant/manifest.json)
+pins the shared inputs and composition tables for each example. The
+examples open the hosted MARCS grid by HTTP range using its header index.
+
+| Setup | Command |
+| --- | --- |
+| Arcturus, including H-alpha | `go run ./examples/arcturus` |
+| Mu Leo | `go run ./examples/mu-leo` |
+| Sun, Asplund 2009 | `go run ./examples/sun-asplund-2009` |
+| Sun, Asplund 2009 with Grevesse carbon and Stephen oxygen | `go run ./examples/sun-asplund-2009-c-grevesse-o-stephen` |
+| Sun, Grevesse 1996 | `go run ./examples/sun-grevesse-1996` |
+| Sun, Grevesse 2015 | `go run ./examples/sun-grevesse-2015` |
+
+Mu Leo's stock metallicity is above the hosted grid's upper endpoint. The
+example allows the endpoint for the atmosphere and uses the stock abundance
+offset for synthesis, as with PFANT `innewmarcs --allow T`.
+[Mu Leo reference comparison](pfant-comparisons.md#mu-leo)
+
+To run offline, pass a directory with these files.
+
+- Shared files `grid.moo`, `absoru2.dat`, `hmap.dat`, `atoms.dat`,
+  `partit.dat`, and `molecules.dat`.
+- `abonds.dat` and `dissoc.dat` from the selected stellar setup.
+
+The examples supply run parameters directly in Go.
+
+```sh
+go run ./examples/arcturus /path/to/arcturus-inputs
+```
 
 ## Interpolate a model
 

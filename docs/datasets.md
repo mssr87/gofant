@@ -52,11 +52,12 @@ wavelength entries as published by PFANT.
 
 ## Example runs
 
-The Sun (Asplund 2009) and Arcturus examples use the original PFANT
-`main.dat` run settings and their matching abundance and dissociation
-tables. PFANT credits Paula Coelho for its Arcturus data.
-[Solar example source](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/sun-asplund-2009) · [Arcturus example source](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/arcturus)
+R2 hosts the original PFANT `main.dat`, `abonds.dat`, and `dissoc.dat`
+files for Arcturus, Mu Leo, and all four solar compositions. PFANT
+credits Paula Coelho for its Arcturus data.
+[Pinned PFANT datasets](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data)
 
-For each example version, the manifest's `inputs` map pins the
+For each hosted example version, the manifest's `inputs` map pins the
 shared grid, line catalogs, and tables alongside the star's composition
 tables. Every listed input has a versioned R2 download and checksum.
+[Run the examples](usage.md#run-the-full-pipeline)

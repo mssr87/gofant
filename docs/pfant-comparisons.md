@@ -260,6 +260,23 @@ per spectrum file.
 sh reference/pfant/benchmark/compare.sh --nulbad /path/to/grid.moo
 ```
 
+### Mu Leo
+
+The stock PFANT Mu Leo run spans 5650–5700 Å at 0.01 Å. Its atmosphere
+metallicity, `[Fe/H] = +0.29`, exceeds the hosted MARCS grid's upper
+endpoint. The pinned `innewmarcs` rejects the default run. With `--allow T`
+in PFANT and `AllowOutside: true` in GoFANT, both use the grid endpoint
+for the atmosphere and retain the stock synthesis abundance offset.
+
+Using the legacy file handoff, `modeles.mod`, `modeles.opa`, `flux.spec`,
+`flux.cont`, and `flux.norm` matched byte for byte. No hydrogen line
+overlaps the stock wavelength window. After resampling to 0.02 Å with a
+0.12 Å Gaussian FWHM, the headers and all 2,480 parsed wavelength and flux
+values in each of the three broadened files matched exactly. The data
+rows use different decimal formatting. The runnable SDK example uses
+full-precision in-memory handoffs.
+[Pinned Mu Leo inputs](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/mu-leo) · [Runnable example](../examples/mu-leo/main.go)
+
 ### In-memory processing
 
 On an Apple M2, medians of five Go runs showed the effect of removing
