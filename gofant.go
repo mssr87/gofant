@@ -13,6 +13,7 @@ import (
 	"github.com/mssr87/gofant/atomic"
 	"github.com/mssr87/gofant/equilibrium"
 	"github.com/mssr87/gofant/hydrogen"
+	"github.com/mssr87/gofant/internal/hydrogenlines"
 	"github.com/mssr87/gofant/molecular"
 	"github.com/mssr87/gofant/spectrum"
 	"github.com/mssr87/gofant/synthesis"
@@ -135,10 +136,7 @@ func (inputs Inputs) Run(ctx context.Context, options RunOptions) (Result, error
 
 	var transitions []hydrogen.Transition
 	for _, line := range inputs.HydrogenLines {
-		// Use the same line selection window as PFANT synthesis.
-		const wingsAngstrom = 35
-		if line.CenterAngstrom+wingsAngstrom >= options.Span.StartAngstrom &&
-			line.CenterAngstrom-wingsAngstrom <= options.Span.EndAngstrom {
+		if hydrogenlines.Overlaps(line.CenterAngstrom, options.Span.StartAngstrom, options.Span.EndAngstrom) {
 			transitions = append(transitions, line)
 		}
 	}

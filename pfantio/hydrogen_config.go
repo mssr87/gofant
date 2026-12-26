@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/mssr87/gofant/atmosphere"
+	"github.com/mssr87/gofant/internal/hydrogenlines"
 )
 
 // HydrogenConfig contains the inputs hydro2 reads from PFANT's main.dat.
@@ -149,7 +150,7 @@ type HydrogenMapEntry struct {
 func (config HydrogenConfig) HydrogenLines(entries []HydrogenMapEntry) []HydrogenMapEntry {
 	var selected []HydrogenMapEntry
 	for _, entry := range entries {
-		if entry.CenterAngstrom+35 >= config.LowerAngstrom && entry.CenterAngstrom-35 <= config.UpperAngstrom {
+		if hydrogenlines.Overlaps(entry.CenterAngstrom, config.LowerAngstrom, config.UpperAngstrom) {
 			selected = append(selected, entry)
 		}
 	}

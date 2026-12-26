@@ -14,6 +14,7 @@ import (
 	"github.com/mssr87/gofant/atmosphere"
 	"github.com/mssr87/gofant/equilibrium"
 	"github.com/mssr87/gofant/hydrogen"
+	"github.com/mssr87/gofant/internal/hydrogenlines"
 	"github.com/mssr87/gofant/internal/ordered"
 )
 
@@ -114,7 +115,6 @@ func StreamSpectrumBlocks(ctx context.Context, model atmosphere.Model, opacity a
 		return err
 	}
 
-	const wings = 35
 	var candidates []hydrogen.OpticalDepthProfile
 	for i, profile := range hydrogenProfiles(options) {
 		if len(profile.WavelengthsAngstrom) == 0 {
@@ -124,7 +124,7 @@ func StreamSpectrumBlocks(ctx context.Context, model atmosphere.Model, opacity a
 		if !finite(center) || center <= 0 {
 			return fmt.Errorf("invalid first wavelength for hydrogen profile %d: %g", i+1, center)
 		}
-		if center+wings >= start && center-wings <= end {
+		if hydrogenlines.Overlaps(center, start, end) {
 			candidates = append(candidates, profile)
 		}
 	}
@@ -143,6 +143,7 @@ func StreamSpectrumBlocks(ctx context.Context, model atmosphere.Model, opacity a
 		blockOptions.Hydrogen = nil
 		var selected []hydrogen.OpticalDepthProfile
 		// Follow PFANT's interval search after filtering against the span.
+		const wings = hydrogenlines.WingRadiusAngstrom
 		for _, profile := range candidates {
 			delta := profile.WavelengthsAngstrom[0] - lower
 			if delta != 0 && delta >= -wings && delta <= width+wings {
