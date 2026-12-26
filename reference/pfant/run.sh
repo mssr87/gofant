@@ -140,6 +140,8 @@ MAIN
                 rm "$output.original"
                 broaden "$output" "$output.cv"
             done
+            run nulbad-same-step.log /reference/nulbad --fn_flux flux.norm --fn_cv flux.norm.same.cv --fwhm 0.3
+            run nulbad-flambda.log /reference/nulbad --fn_flux flux.spec --fn_cv flux.spec.flam.cv --fwhm 0.3 --pat 0.2 --flam T
             rm modeles.mod modeles.opa absoru2.dat abonds.dat dissoc.dat partit.dat *.log \
                 continuum.trace hydrogen.trace
         )

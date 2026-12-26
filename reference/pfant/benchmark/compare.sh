@@ -6,9 +6,10 @@ if [ "${1-}" != container ]; then
     case "${1-}" in
         --parallel) mode=parallel; shift ;;
         --batch) mode=batch; shift ;;
+        --nulbad) mode=nulbad; shift ;;
     esac
     if [ "$#" -gt 1 ]; then
-        echo "usage: $0 [--parallel | --batch] [path/to/grid.moo]" >&2
+        echo "usage: $0 [--parallel | --batch | --nulbad] [path/to/grid.moo]" >&2
         exit 2
     fi
     here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
@@ -29,6 +30,7 @@ if [ "${1-}" != container ]; then
         --mount "type=bind,source=$here/compare.sh,target=/input/compare.sh,readonly" \
         --mount "type=bind,source=$here/parallel.sh,target=/input/parallel.sh,readonly" \
         --mount "type=bind,source=$here/batch.sh,target=/input/batch.sh,readonly" \
+        --mount "type=bind,source=$here/nulbad.sh,target=/input/nulbad.sh,readonly" \
         --entrypoint sh "$image" /input/compare.sh container "$mode"
     exit
 fi
@@ -40,7 +42,7 @@ cd "$work"
 cp /input/grid.moo .
 mkdir fortran go
 gfortran-12 -std=legacy -O2 -ffp-contract=off -fconvert=little-endian -c /reference/pfantlib.f90
-for command in innewmarcs hydro2 pfant; do
+for command in innewmarcs hydro2 pfant nulbad; do
     gfortran-12 -std=legacy -O2 -ffp-contract=off -fconvert=little-endian \
         "/reference/$command.f90" pfantlib.o -o "$command"
 done
@@ -93,6 +95,7 @@ compare_files() {
 case "$mode" in
     parallel) . /input/parallel.sh; exit ;;
     batch) . /input/batch.sh; exit ;;
+    nulbad) . /input/nulbad.sh; exit ;;
 esac
 
 printf 'window,phase,engine,workers,seconds,peak_rss_kib\n'

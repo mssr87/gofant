@@ -55,3 +55,36 @@ grid. In the pinned `ftlin3`, going past the upper endpoint falls through
 to an out-of-bounds lookup. The synthesis flux primitive reuses the Go
 Simpson integrator and four-point cubic interpolation, retaining PFANT's
 surface extrapolation, model-depth limits, and summation order.
+
+## Nulbad primitives
+
+Regenerate the fixtures or compare them with the checked-in version.
+
+```sh
+sh reference/pfant-numerics/generate-nulbad.sh
+sh reference/pfant-numerics/generate-nulbad.sh --check
+```
+
+The image pins the same PFANT revision and checks the hashes of
+`pfantlib.f90` and `nulbad.f90`. The driver calls `ft2` from the original
+library and includes the original `cafconvh` and `volut` bodies verbatim.
+It provides their host variables, declares `p_ift` locally because the
+original is private to its module, and switches off console logging.
+The driver records only the fully supported convolution samples that
+`nulbad` would write.
+
+The fixture stores binary64 values as hexadecimal bit patterns.
+Tests require exact agreement for quadratic resampling and for
+convolution using the reference weights. Gaussian weights and the
+result of convolving with Go's weights are compared with small
+tolerances to allow for rounding in the exponential. The cases cover
+interpolation on uneven and wavelength grids, exact knots, an impulse,
+a constant signal, a one-tap kernel, and the Gaussian cutoff.
+
+The Go resampler accepts the increasing grids used by `nulbad` and
+rejects targets outside the source range. The kernel includes points
+exactly at the cutoff. PFANT must find an excluded offset by point
+750, so the largest supported kernel contains 1,499 taps. Go accepts
+zero width as a one-tap identity, which makes resampling without
+broadening possible. PFANT's Gaussian formula divides by zero at
+zero width.

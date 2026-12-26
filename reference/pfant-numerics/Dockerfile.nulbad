@@ -1,0 +1,24 @@
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gfortran-12=12.2.0-14+deb12u1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /reference
+RUN set -eu; \
+    revision=49f397fa38a3e2917e4167a387bb716bd089638d; \
+    base="https://raw.githubusercontent.com/trevisanj/PFANT/$revision/fortran"; \
+    curl -fsSL "$base/pfantlib.f90" -o pfantlib.f90; \
+    curl -fsSL "$base/nulbad.f90" -o nulbad.f90; \
+    echo 'd5fbff4d2a0bad7727e6d99a8ce46a0b134fef0d578ab55b0ef77414c3b00a5e  pfantlib.f90' | sha256sum -c -; \
+    echo '5093e38e58867282e0ab94f32be6579a76a4cd6de451289fd8ae5eb39252b45f  nulbad.f90' | sha256sum -c -; \
+    printf "  character(*), parameter :: revision = '%s'\n" "$revision" > revision.inc; \
+    sed -n '34,39p' nulbad.f90 > kernel_state.inc; \
+    sed -n '330,353p' nulbad.f90 > volut.inc; \
+    sed -n '367,440p' nulbad.f90 > cafconvh.inc; \
+    gfortran-12 -std=legacy -O0 -ffp-contract=off -fcheck=all -c pfantlib.f90
+
+COPY nulbad-driver.f90 .
+RUN gfortran-12 -std=legacy -O0 -ffp-contract=off -fcheck=all nulbad-driver.f90 pfantlib.o -o generate-nulbad
+
+ENTRYPOINT ["/reference/generate-nulbad"]

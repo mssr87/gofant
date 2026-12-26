@@ -29,6 +29,7 @@ GOFANT_PFANT_BASELINE="$work/baseline" GOFANT_PFANT_HANDOFF_GRID="$grid" GOFANT_
     go test -count=1 -v ./pfantio -run '^TestSolarHAlphaHandoffInputs$'
 GOFANT_PFANT_BASELINE="$work/baseline" GOFANT_PFANT_GO_INPUT="$work/hybrid-input" GOFANT_PFANT_GO_SPECTRA="$work/go-spectra" \
     go test -count=1 -v ./synthesis -run '^TestSolar(Hydrogen|Atomic|Molecular|MultiInterval|BalmerRange)SpectrumReference$'
+GOFANT_PFANT_BASELINE="$work/baseline" go test -count=1 -v ./pfantio -run '^TestNulbadReference$'
 cp "$work/baseline/main.dat" "$work/baseline/hmap.dat" "$work/hybrid-input/"
 docker run --rm --network none --mount "type=bind,source=$work/hybrid-input,target=/input,readonly" \
     "$image" hybrid > "$work/hybrid.tar"

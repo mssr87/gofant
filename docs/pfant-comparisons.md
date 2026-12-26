@@ -113,10 +113,9 @@ byte. GoFANT's four-worker run parallelizes only spectral synthesis.
 | 6500–6600 | GoFANT | 1 | 1.012 s | 126.6 MiB | 2.24× |
 | 6500–6600 | GoFANT | 4 | 0.678 s | 122.7 MiB | 3.34× |
 
-The benchmark ends at the raw spectrum files. GoFANT's `nulbad` port is
-pending. The reference harness separately verifies that PFANT's
-`nulbad` reads GoFANT's output and produces identical broadened spectra
-in the tested Balmer case.
+The benchmark ends at the raw spectrum files. The reference harness
+separately compares GoFANT's `nulbad` processing against PFANT on the
+solar Balmer window.
 [PFANT file handoff](../reference/pfant/README.md#multiple-balmer-lines-and-legacy-spectrum-output)
 
 ## End-to-end batch
@@ -226,3 +225,54 @@ because the run had five lines. The 20 Å synthesis run used at most
 three workers. Catalog reads and output writing are included in the
 synthesis timings, so the speedup grows as the spectrum calculation
 takes a larger share of each run. These are stage benchmarks.
+
+## Nulbad and the complete pipeline
+
+The Arcturus benchmark covers 6400–6650 Å at 0.02 Å input spacing and
+uses the three spectrum files from the same synthesis run. The standard
+case resamples to 0.04 Å with a 0.3 Å Gaussian FWHM. The wide-kernel
+case keeps 0.02 Å spacing and uses a 2 Å FWHM. Each standalone timing
+reads and writes all three files. The complete pipeline also runs
+atmosphere interpolation, H-alpha generation, and synthesis. The pinned
+Fortran executables use `-O2 -ffp-contract=off` in the same ARM64 Linux
+container as GoFANT.
+
+| Workload | Pinned PFANT | GoFANT, 1 worker | GoFANT, 4 workers |
+| --- | ---: | ---: | ---: |
+| Nulbad, resampled | 57.6 ms | 7.3 ms | 7.5 ms |
+| Nulbad, wide kernel | 79.9 ms | 18.7 ms | 13.7 ms |
+| Complete pipeline, resampled | 3.845 s | 1.644 s | 0.871 s |
+
+Standalone figures are medians of five runs. Pipeline figures are
+medians of three. Full-pipeline peak RSS was 505 MiB for PFANT, 136 MiB
+for serial GoFANT, and 145 MiB with four workers. In the wide-kernel
+standalone case GoFANT used about 8 MiB and PFANT used about 5 MiB.
+The harness checked the legacy headers and all parsed broadened
+wavelengths and flux values. GoFANT uses one SDK driver process and
+PFANT uses its separate executables, including one `nulbad` process
+per spectrum file.
+
+```sh
+sh reference/pfant/benchmark/compare.sh --nulbad /path/to/grid.moo
+```
+
+### In-memory processing
+
+On an Apple M2, medians of five Go runs showed the effect of removing
+the temporary source-wavelength array from uniform resampling.
+
+| Resampled window | Previous serial | Updated serial | Bytes allocated per operation |
+| --- | ---: | ---: | ---: |
+| 250 Å | 118 µs | 94 µs | 278,752 → 172,256 |
+| 1000 Å | 460 µs | 372 µs | 1,016,033 → 614,624 |
+
+A 1000 Å in-memory window with a 2 Å kernel at 0.02 Å spacing took
+13.15 ms with one worker, 6.87 ms with two, and 3.66 ms with four.
+Convolution accounted for 88% of sampled CPU time in the original
+wide-kernel profile. Output ranges share the input and kernel and
+preserve the addition order for every sample. The standard small
+kernel stays serial under the worker threshold.
+
+```sh
+GOMAXPROCS=4 go test ./spectrum -run '^$' -bench '^BenchmarkProcess$' -benchmem -benchtime=350ms -count=5
+```

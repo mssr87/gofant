@@ -391,6 +391,42 @@ being calculated and completed blocks awaiting delivery. Scratch memory
 grows with the number of intervals in flight. A failed or canceled run
 can leave partial output files. The caller owns the underlying writers.
 
+## Broaden and resample a PFANT spectrum
+
+Pass any one of the three legacy flux files through `pfantio` and the
+`spectrum` package. The reader keeps the later sample at shared interval
+boundaries.
+
+```go
+file, err := pfantio.ReadLegacySpectrum(in)
+if err != nil {
+	return err
+}
+result, err := spectrum.Process(file.Spectrum, spectrum.Options{
+	StepAngstrom: 0.2,
+	FWHMAngstrom: 0.3,
+})
+if err != nil {
+	return err
+}
+return pfantio.WriteNulbadSpectrum(out, file, result)
+```
+
+Here `in` and `out` are an open reader and writer. Zero step keeps the
+input spacing. Zero width skips broadening. Set `Workers` to allow
+concurrent convolution on sufficiently large workloads. The default is
+one worker. Set
+`ConvertScaledFNuToFLambda` to convert the absolute values in
+`flux.spec` or `flux.cont` from PFANT's scaled per-hertz units to
+flux per angstrom, equivalent to `nulbad --flam T`. Leave it off for
+`flux.norm`.
+
+GoFANT follows PFANT's sample count when the step changes and returns an
+error if that grid extends beyond the input. Gaussian broadening
+keeps only wavelengths with full kernel support. The output preserves
+the legacy headers and writes each wavelength and value as round-trip
+decimal text.
+
 ## Run the MARCS grid comparison
 
 With Docker available and the [MARCS grid](#load-a-pfant-grid) in place,

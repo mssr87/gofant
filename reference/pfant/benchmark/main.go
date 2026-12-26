@@ -21,6 +21,7 @@ import (
 	"github.com/mssr87/gofant/hydrogen"
 	"github.com/mssr87/gofant/molecular"
 	"github.com/mssr87/gofant/pfantio"
+	"github.com/mssr87/gofant/spectrum"
 	"github.com/mssr87/gofant/synthesis"
 )
 
@@ -51,15 +52,22 @@ func main() {
 		}
 		return
 	}
+	if phase == "nulbad" {
+		writeBroadenedSpectra(workers, must(strconv.ParseFloat(os.Args[4], 64)), must(strconv.ParseFloat(os.Args[5], 64)))
+		return
+	}
 	config := readConfig("main.dat")
-	if phase == "innewmarcs" || phase == "pipeline" {
+	if phase == "innewmarcs" || (phase == "pipeline" || phase == "pipeline-nulbad") {
 		writeAtmosphere(config)
 	}
-	if phase == "hydro2" || phase == "pipeline" {
+	if phase == "hydro2" || (phase == "pipeline" || phase == "pipeline-nulbad") {
 		writeHydrogen(config, workers)
 	}
-	if phase == "pfant" || phase == "pipeline" {
+	if phase == "pfant" || (phase == "pipeline" || phase == "pipeline-nulbad") {
 		writeSpectra(config, workers, must(strconv.ParseFloat(os.Args[3], 64)), readCatalogs())
+	}
+	if phase == "pipeline-nulbad" {
+		writeBroadenedSpectra(workers, must(strconv.ParseFloat(os.Args[4], 64)), must(strconv.ParseFloat(os.Args[5], 64)))
 	}
 }
 
@@ -248,4 +256,16 @@ func writeSpectra(config pfantio.HydrogenConfig, workers int, width float64, cat
 	check(spec.Close())
 	check(cont.Close())
 	check(norm.Close())
+}
+
+func writeBroadenedSpectra(workers int, step, fwhm float64) {
+	for _, name := range []string{"flux.spec", "flux.cont", "flux.norm"} {
+		source := must(os.Open(name))
+		file := must(pfantio.ReadLegacySpectrum(source))
+		check(source.Close())
+		result := must(spectrum.Process(file.Spectrum, spectrum.Options{Workers: workers, StepAngstrom: step, FWHMAngstrom: fwhm}))
+		check(writeFile(name+".cv", func(output *os.File) error {
+			return pfantio.WriteNulbadSpectrum(output, file, result)
+		}))
+	}
 }

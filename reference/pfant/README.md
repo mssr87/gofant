@@ -191,6 +191,13 @@ original files. A synthetic unit test covers two profiles whose
 wings overlap and verifies that their optical depths add before
 flux integration.
 
+The same harness compares the GoFANT post-processing API with pinned
+`nulbad`. It checks all three flux files after resampling and broadening,
+the normalized spectrum at its original step, and absolute flux with
+`--flam T`. Both legacy headers and every parsed wavelength and flux
+value matched exactly in all five cases. Go writes the data columns
+as round-trip decimals.
+
 ## Arcturus synthesis
 
 Run the non-solar comparison with the same local MARCS grid.

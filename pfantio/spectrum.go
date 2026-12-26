@@ -79,7 +79,7 @@ type SpectrumFileWriter struct {
 // NewSpectrumFileWriter prepares an ordered stream of blockCount intervals.
 // PFANT includes the total block count in every header.
 func NewSpectrumFileWriter(writers SpectrumFileWriters, header SpectrumFileHeader, blockCount int) (*SpectrumFileWriter, error) {
-	if blockCount < 1 || blockCount > 25000 || !(header.TemperatureK > 0) || math.IsInf(header.TemperatureK, 0) ||
+	if blockCount < 1 || blockCount > maxSpectrumBlocks || !(header.TemperatureK > 0) || math.IsInf(header.TemperatureK, 0) ||
 		!(header.StartAngstrom > 0) || !(header.EndAngstrom >= header.StartAngstrom) ||
 		!(header.StepAngstrom > 0) || math.IsInf(header.StepAngstrom, 0) {
 		return nil, fmt.Errorf("invalid PFANT spectrum metadata or block count")
@@ -125,11 +125,10 @@ func (w *SpectrumFileWriter) Finish() error {
 }
 
 func (w *SpectrumFileWriter) validateBlock(block SpectrumBlock, index int, start float64) (float64, error) {
-	const maxPoints = 100000
 	waves := block.WavelengthsAngstrom
 	n := len(waves)
 	final := index+1 == w.count
-	if n == 0 || n > maxPoints || (!final && n < 2) ||
+	if n == 0 || n > maxSpectrumBlockSamples || (!final && n < 2) ||
 		len(block.Flux) != n || len(block.Continuum) != n || len(block.Normalized) != n {
 		return 0, fmt.Errorf("invalid PFANT spectrum dimensions in block %d", index+1)
 	}

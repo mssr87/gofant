@@ -1,9 +1,9 @@
 # GoFANT project overview
 
 The SDK covers atmosphere interpolation with `grid.mod` and `grid.moo`,
-hydrogen profiles and flux diagnostics, and spectral synthesis with
-PFANT-compatible output files. `nulbad` and the standalone CLI are future
-milestones. Run `go test ./...` for the synthetic checks.
+hydrogen profiles and flux diagnostics, spectral synthesis, and
+`nulbad` resampling and broadening with PFANT-compatible files. The
+standalone CLI and orchestration are future milestones. Run `go test ./...` for the synthetic checks.
 [Pinned PFANT comparisons](pfant-comparisons.md)
 
 ## Atmosphere model compatibility
@@ -31,7 +31,7 @@ behind behavioral differences and the evidence used to verify them.
 2. **`innewmarcs`.** Interpolate stellar atmosphere models and opacity tables, which describe how matter absorbs and scatters radiation.
 3. **`hydro2`.** Generate hydrogen line profiles and flux diagnostics with both Stark options, optional resonance damping, and uniform or depth-dependent microturbulence. The SDK reads PFANT inputs and writes the profile files used by synthesis. [Hydrogen reference](../reference/hydro2/README.md)
 4. **`pfant`.** Combine atmosphere models with hydrogen, atomic, and molecular line data. The SDK supports bounded parallel synthesis over wavelength intervals and can stream legacy spectrum files. [Synthesis reference](../reference/pfant/README.md)
-5. **`nulbad`.** Broaden and resample spectra.
+5. **`nulbad`.** Resample spectra, optionally convert absolute flux to per-angstrom units, and apply Gaussian broadening. [SDK usage](usage.md#broaden-and-resample-a-pfant-spectrum)
 6. **Orchestration.** Connect the stages through high-level SDK and CLI entry points.
 
 See the [session check-ins](progress/README.md) for completed work, evidence, and open items.
