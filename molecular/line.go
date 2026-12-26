@@ -63,7 +63,7 @@ const c = float64(float32(2.997929e10))
 const hcOverKB = (float64(float32(6.6252e-27)) * c) / float64(float32(1.38046e-16))
 
 type speciesLayer struct {
-	thermal, chemical, pressureA, pressureB, pressureH, velocitySquared float64
+	thermal, chemical, pressureA, pressureB, pressureH, velocityWidth float64
 }
 
 // PreparedSpecies shares atmosphere-dependent quantities across its bands.
@@ -103,7 +103,7 @@ func PrepareSpecies(model atmosphere.Model, species Species, pressures equilibri
 		result.layers[i] = speciesLayer{
 			thermal: hcOverKB * (theta / 5040), chemical: math.Pow(10, psi),
 			pressureA: a[i], pressureB: b[i], pressureH: hydrogen[i],
-			velocitySquared: velocity*velocity + float64(float32(1.6634e8))*(5040/theta)/species.MassAMU,
+			velocityWidth: math.Sqrt(velocity*velocity + float64(float32(1.6634e8))*(5040/theta)/species.MassAMU),
 		}
 	}
 	return result, nil
@@ -129,7 +129,7 @@ func (prepared PreparedSpecies) PrepareLine(band Band, line Transition) (Prepare
 	for i, layer := range prepared.layers {
 		csc := math.Exp(-layer.thermal*lower) * (2 - species.Symmetry) * (2*j + 1) * math.Exp(layer.thermal*correction)
 		population := csc * layer.chemical * layer.pressureA * layer.pressureB / layer.pressureH
-		width := wavelengthCM / c * math.Sqrt(layer.velocitySquared)
+		width := wavelengthCM / c * layer.velocityWidth
 		if !nonnegative(population) || !positive(width) || !nonnegative(strength) {
 			return PreparedLine{}, fmt.Errorf("invalid molecular population or width at %g Å, layer %d", line.WavelengthAngstrom, i)
 		}

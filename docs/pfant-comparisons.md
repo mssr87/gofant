@@ -276,3 +276,65 @@ kernel stays serial under the worker threshold.
 ```sh
 GOMAXPROCS=4 go test ./spectrum -run '^$' -bench '^BenchmarkProcess$' -benchmem -benchtime=350ms -count=5
 ```
+
+## Synthesis catalog indexing experiment
+
+We tested atomic and molecular indexes that grouped consecutive catalog
+entries by their wavelength and maximum wing radius. The indexes skipped
+groups outside the synthesis interval and preserved catalog order for
+selected lines. We removed the experimental SDK API after benchmarking.
+
+The table shows medians of seven serial runs on an Apple M2 using the
+same prepared Arcturus atmosphere and full pinned catalogs. Timing ended
+at the output-block callback and excluded parsing, index construction,
+and file writing. Building both indexes took 7.02 ms and allocated
+about 705 KiB. Per-run Go allocations were the same for both paths.
+
+| Window | Step | Intervals | Catalog scan | Reused indexes | Time saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 20 Å | 0.02 Å | 3 | 94.23 ms | 86.57 ms | 8.1% |
+| 250 Å | 0.02 Å | 25 | 1.075 s | 1.021 s | 5.0% |
+| 1,000 Å | 0.10 Å | 100 | 1.990 s | 1.763 s | 11.4% |
+
+In a separate end-to-end probe, the median of three four-target batches
+went from 1.963 s to 1.897 s with indexing, a 3.3% reduction. Each target
+synthesized 250 Å, and the four-worker driver reused the catalogs and
+included spectrum broadening. The gain did not justify a public catalog
+index API for the measured workloads.
+
+Indexed spectra matched the pinned PFANT files in both Arcturus
+reference windows. The 250 Å indexed parallel spectrum also matched
+the serial catalog scan exactly at full precision.
+
+## Concurrent catalog loading and shared line preparation
+
+Compared GoFANT at `743446f` with the updated SDK on ARM64 Linux using
+four Go scheduler threads. Startup loads the full atomic and molecular
+catalogs. The single-target workloads run the complete Arcturus
+pipeline through broadened spectra. The batch repeats the 250 Å
+Arcturus target four times and shares the parsed catalogs through
+synthesis. The batch timing ends at the raw spectra.
+
+| Workload | Baseline time | Shared opacity prep only | Both changes | Baseline peak RSS | Updated peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Catalog loading only | 501.1 ms | — | 332.8 ms | 103.5 MiB | 115.6 MiB |
+| 20 Å, complete | 597.9 ms | 594.3 ms | 422.8 ms | 107.2 MiB | 116.5 MiB |
+| 250 Å, complete | 885.6 ms | 857.9 ms | 685.0 ms | 143.3 MiB | 129.2 MiB |
+| Four 250 Å targets through synthesis | 1.953 s | 1.827 s | 1.680 s | 160.3 MiB | 160.1 MiB |
+
+Catalog figures are medians of seven process runs. Pipeline and batch
+figures are medians of five after a warm-up of each build, with the
+build order alternated. Peak RSS measures the complete process. The
+standalone parsers overlap with a worker limit of two. The updated
+pipeline passes a limit of four through to the SDK. The opacity-only
+variant uses the updated opacity implementation and sets the catalog
+loader limit to one. All output files matched the baseline byte for
+byte.
+
+Atomic lines now share atmospheric and partition terms by element for
+each interval. Molecular lines share the per-layer velocity square
+root within a prepared species. The sampled opacity formulas and
+catalog accumulation order are preserved. The preparation changes
+alone reduced the four-target batch time by 6.5%. The concurrent
+loader reduced its own wall time by 34%, with an observed 12 MiB
+increase in peak RSS.

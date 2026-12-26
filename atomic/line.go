@@ -58,6 +58,78 @@ type PreparedLine struct {
 	scale, abundance float64
 }
 
+const (
+	h  = float64(float32(6.6252e-27))
+	c  = float64(float32(2.997929e10))
+	kb = float64(float32(1.38046e-16))
+	pi = float64(float32(math.Pi))
+)
+
+var hydrogenDampingScale = 2 * pi * math.Pow(3*(pi*pi)/single(2.44), single(.4))
+
+type elementLayer struct {
+	temperature, theta, electronPressure float64
+	dopplerVelocity, relativePower       float64
+	hydrogenPressure, molecularPressure  float64
+	ionPopulation                        [2]float64
+}
+
+// PreparedElement holds atmospheric and partition terms shared by lines of
+// the same element. Build it for one atmosphere and microturbulence profile.
+type PreparedElement struct {
+	table  PartitionTable
+	layers []elementLayer
+}
+
+// PrepareElement computes the layer terms that are independent of transition.
+// Microturbulence is in km/s, with one value for the atmosphere or one per layer.
+func PrepareElement(model atmosphere.Model, populations []equilibrium.HydrogenPopulation,
+	table PartitionTable, microturbulenceKMS []float64,
+) (PreparedElement, error) {
+	n := len(model.Layers)
+	if n == 0 || len(populations) != n || (len(microturbulenceKMS) != 1 && len(microturbulenceKMS) != n) {
+		return PreparedElement{}, fmt.Errorf("invalid atomic atmosphere, populations or microturbulence dimensions")
+	}
+	if !finite(table.AtomicMass) || table.AtomicMass <= 0 ||
+		!nonnegative(table.IonizationEV[0]) || !nonnegative(table.IonizationEV[1]) ||
+		!finite(table.StartTheta) || !finite(table.StepTheta) || table.StepTheta <= 0 {
+		return PreparedElement{}, fmt.Errorf("invalid atomic partition table")
+	}
+	count := len(table.LogPartition[0])
+	if count < 3 || count != len(table.LogPartition[1]) || count != len(table.LogPartition[2]) {
+		return PreparedElement{}, fmt.Errorf("invalid atomic partition table dimensions")
+	}
+	thetaGrid := make([]float64, count)
+	thetaGrid[0] = table.StartTheta
+	for i := 1; i < count; i++ {
+		thetaGrid[i] = thetaGrid[i-1] + table.StepTheta
+		if !finite(thetaGrid[i]) || thetaGrid[i] <= thetaGrid[i-1] {
+			return PreparedElement{}, fmt.Errorf("invalid atomic partition table grid")
+		}
+	}
+
+	element := PreparedElement{table: table, layers: make([]elementLayer, n)}
+	for i, layer := range model.Layers {
+		velocity := microturbulenceKMS[min(i, len(microturbulenceKMS)-1)] * 1e5
+		if !nonnegative(velocity) || !finite(layer.Theta) || layer.Theta <= 0 ||
+			!finite(layer.ElectronPressure) || layer.ElectronPressure <= 0 {
+			return PreparedElement{}, fmt.Errorf("invalid atomic inputs at layer %d", i)
+		}
+		t := 5040 / layer.Theta
+		ue := single(4.8298e15) * kb * t / layer.ElectronPressure * math.Pow(t, 1.5)
+		vrel := math.Sqrt(single(2.1179e8) * t * (1 + 1/table.AtomicMass))
+		element.layers[i] = elementLayer{
+			temperature: t, theta: layer.Theta, electronPressure: layer.ElectronPressure,
+			dopplerVelocity:   math.Sqrt(velocity*velocity + single(1.6634e8)*t/table.AtomicMass),
+			relativePower:     math.Pow(vrel, single(.6)),
+			hydrogenPressure:  populations[i].NeutralHydrogen * kb * t,
+			molecularPressure: populations[i].MolecularHydrogen * kb * t,
+			ionPopulation:     ionPopulations(layer.Theta, ue, thetaGrid, table),
+		}
+	}
+	return element, nil
+}
+
 // PrepareLine computes the layer populations and broadening for one transition.
 // For carbon and oxygen, use PrepareLineWithDissociation.
 // Microturbulence is in km/s, with one value for the atmosphere or one per layer.
@@ -72,10 +144,22 @@ func PrepareLine(model atmosphere.Model, populations []equilibrium.HydrogenPopul
 func PrepareLineWithDissociation(model atmosphere.Model, populations []equilibrium.HydrogenPopulation, line Transition,
 	table PartitionTable, abundancePerHydrogen float64, microturbulenceKMS []float64, dissociation []equilibrium.DissociationLayer,
 ) (PreparedLine, error) {
-	n := len(model.Layers)
-	if n == 0 || len(populations) != n || (len(microturbulenceKMS) != 1 && len(microturbulenceKMS) != n) {
-		return PreparedLine{}, fmt.Errorf("invalid atomic atmosphere, populations or microturbulence dimensions")
+	element, err := PrepareElement(model, populations, table, microturbulenceKMS)
+	if err != nil {
+		return PreparedLine{}, fmt.Errorf("%s atomic preparation: %w", line.Element, err)
 	}
+	return element.PrepareLine(line, abundancePerHydrogen, dissociation)
+}
+
+// PrepareLine computes one transition using the element's shared layer terms.
+func (element PreparedElement) PrepareLine(line Transition, abundancePerHydrogen float64,
+	dissociation []equilibrium.DissociationLayer,
+) (PreparedLine, error) {
+	n := len(element.layers)
+	if n == 0 {
+		return PreparedLine{}, fmt.Errorf("atomic element has no prepared layers")
+	}
+	table := element.table
 	useDissociation := line.Element == "C" || line.Element == "O"
 	if useDissociation {
 		if len(dissociation) != n {
@@ -90,24 +174,6 @@ func PrepareLineWithDissociation(model atmosphere.Model, populations []equilibri
 		!nonnegative(line.ElectronBroadening) || !nonnegative(abundancePerHydrogen) {
 		return PreparedLine{}, fmt.Errorf("invalid atomic transition or abundance for %s", line.Element)
 	}
-	if !finite(table.AtomicMass) || table.AtomicMass <= 0 ||
-		!nonnegative(table.IonizationEV[0]) || !nonnegative(table.IonizationEV[1]) ||
-		!finite(table.StartTheta) || !finite(table.StepTheta) || table.StepTheta <= 0 {
-		return PreparedLine{}, fmt.Errorf("invalid partition table for %s", line.Element)
-	}
-	count := len(table.LogPartition[0])
-	if count < 3 || count != len(table.LogPartition[1]) || count != len(table.LogPartition[2]) {
-		return PreparedLine{}, fmt.Errorf("invalid partition table dimensions for %s", line.Element)
-	}
-	thetaGrid := make([]float64, count)
-	thetaGrid[0] = table.StartTheta
-	for i := 1; i < count; i++ {
-		thetaGrid[i] = thetaGrid[i-1] + table.StepTheta
-		if !finite(thetaGrid[i]) || thetaGrid[i] <= thetaGrid[i-1] {
-			return PreparedLine{}, fmt.Errorf("invalid partition table grid for %s", line.Element)
-		}
-	}
-
 	ch, correction := line.HydrogenBroadening, 0.0
 	stage := line.IonizationStage - 1
 	wavelength := line.WavelengthAngstrom
@@ -128,13 +194,6 @@ func PrepareLineWithDissociation(model atmosphere.Model, populations []equilibri
 		radiative = single(2.21e15) / (wavelength * wavelength)
 	}
 
-	const (
-		h  = float64(float32(6.6252e-27))
-		c  = float64(float32(2.997929e10))
-		kb = float64(float32(1.38046e-16))
-		pi = float64(float32(math.Pi))
-	)
-	c5 := 2 * pi * math.Pow(3*(pi*pi)/single(2.44), single(.4))
 	wavelengthCM := wavelength * single(1e-8)
 	wavelengthSquared := wavelengthCM * wavelengthCM
 	photonEnergy := h * (c * 1e8 / wavelength)
@@ -143,17 +202,15 @@ func PrepareLineWithDissociation(model atmosphere.Model, populations []equilibri
 		return PreparedLine{}, fmt.Errorf("invalid oscillator strength for %s", line.Element)
 	}
 	result := PreparedLine{Layers: make([]LineLayer, n), scale: lineScale, abundance: abundancePerHydrogen}
-	for i, layer := range model.Layers {
-		velocity := microturbulenceKMS[min(i, len(microturbulenceKMS)-1)] * 1e5
-		if !nonnegative(velocity) || !finite(layer.Theta) || layer.Theta <= 0 ||
-			!finite(layer.ElectronPressure) || layer.ElectronPressure <= 0 {
-			return PreparedLine{}, fmt.Errorf("invalid atomic inputs at layer %d", i)
-		}
-		t := 5040 / layer.Theta
-		ue := single(4.8298e15) * kb * t / layer.ElectronPressure * math.Pow(t, 1.5)
-		partition := ionPopulation(layer.Theta, ue, stage, thetaGrid, table)
-		excitation := math.Pow(10, -line.ExcitationEV*layer.Theta)
-		population := excitation * (1 - math.Exp(-photonEnergy/(kb*t))) * partition
+	chPower := 0.0
+	if ch < single(1e-20) {
+		chPower = hydrogenDampingScale * math.Pow(ch, single(.4))
+	}
+	for i, layer := range element.layers {
+		t := layer.temperature
+		theta := layer.theta
+		excitation := math.Pow(10, -line.ExcitationEV*theta)
+		population := excitation * (1 - math.Exp(-photonEnergy/(kb*t))) * layer.ionPopulation[stage]
 		if useDissociation {
 			pressures := dissociation[i]
 			partial := pressures.Carbon
@@ -165,16 +222,12 @@ func PrepareLineWithDissociation(model atmosphere.Model, populations []equilibri
 			}
 			population = float64(population*partial) / pressures.Hydrogen
 		}
-		width := wavelengthCM / c * math.Sqrt(velocity*velocity+single(1.6634e8)*t/table.AtomicMass)
+		width := wavelengthCM / c * layer.dopplerVelocity
 		gh := ch + correction*t
 		if ch < single(1e-20) {
-			vrel := math.Sqrt(single(2.1179e8) * t * (1 + 1/table.AtomicMass))
-			gh = c5 * math.Pow(ch, single(.4)) * math.Pow(vrel, single(.6))
+			gh = chPower * layer.relativePower
 		}
-		// PFANT forms these pressures from the synthesis equilibrium populations.
-		ph := populations[i].NeutralHydrogen * kb * t
-		ph2 := populations[i].MolecularHydrogen * kb * t
-		gamma := radiative + (line.ElectronBroadening*layer.ElectronPressure+gh*(ph+single(1.0146)*ph2))/(kb*t)
+		gamma := radiative + (line.ElectronBroadening*layer.electronPressure+gh*(layer.hydrogenPressure+single(1.0146)*layer.molecularPressure))/(kb*t)
 		damping := gamma * wavelengthSquared / (single(3.76727e11) * width)
 		if !nonnegative(population) || !finite(width) || width <= 0 || !nonnegative(damping) {
 			return PreparedLine{}, fmt.Errorf("invalid atomic population or width for %s at layer %d", line.Element, i)
@@ -184,7 +237,7 @@ func PrepareLineWithDissociation(model atmosphere.Model, populations []equilibri
 	return result, nil
 }
 
-func ionPopulation(theta, ue float64, stage int, grid []float64, table PartitionTable) float64 {
+func ionPopulations(theta, ue float64, grid []float64, table PartitionTable) [2]float64 {
 	var u [3]float64
 	last := len(grid) - 1
 	for i, column := range table.LogPartition {
@@ -203,10 +256,8 @@ func ionPopulation(theta, ue float64, stage int, grid []float64, table Partition
 	if exponent := table.IonizationEV[1] * theta; exponent < 77 {
 		y = u[2] * ue / u[1] * math.Pow(10, -exponent)
 	}
-	if stage == 0 {
-		return (1 / u[0]) * (x / (1 + x + y))
-	}
-	return (1 / u[1]) * (1 / (1 + x + y))
+	denominator := 1 + x + y
+	return [2]float64{(1 / u[0]) * (x / denominator), (1 / u[1]) * (1 / denominator)}
 }
 
 // AddOpacity adds the line's contribution in cm² per hydrogen nucleus to

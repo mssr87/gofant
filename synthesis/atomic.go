@@ -41,6 +41,7 @@ func prepareAtomicLines(model atmosphere.Model, populations []equilibrium.Hydrog
 	}
 	var result []atomicIntervalLine
 	var dissociation []equilibrium.DissociationLayer
+	elements := make(map[string]atomic.PreparedElement)
 	for i, transition := range options.Transitions {
 		wavelength, radius := transition.WavelengthAngstrom, transition.WingRadius()
 		if !finite(wavelength) || wavelength <= 0 || !finite(radius) {
@@ -62,7 +63,16 @@ func prepareAtomicLines(model atmosphere.Model, populations []equilibrium.Hydrog
 			}
 			dissociation = result.Layers
 		}
-		profile, err := atomic.PrepareLineWithDissociation(model, populations, transition, table, abundance, options.MicroturbulenceKMS, dissociation)
+		element, prepared := elements[transition.Element]
+		if !prepared {
+			var err error
+			element, err = atomic.PrepareElement(model, populations, table, options.MicroturbulenceKMS)
+			if err != nil {
+				return nil, fmt.Errorf("atomic element %s: %w", transition.Element, err)
+			}
+			elements[transition.Element] = element
+		}
+		profile, err := element.PrepareLine(transition, abundance, dissociation)
 		if err != nil {
 			return nil, fmt.Errorf("atomic transition %s at %g Å: %w", transition.Element, wavelength, err)
 		}

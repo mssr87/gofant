@@ -8,13 +8,14 @@ import (
 	"testing"
 )
 
+const testMolecularCatalog = "1\nMgH\n2\nMgH # MG,H # 0,0|1,0\n" +
+	".2 1.27 25 24 1 1.2 2 0 0\n\n.5\n" +
+	".9\n.2\n" + // PFANT list-directed continuation across records.
+	"0 1000\n5 4\n300 310\n1 .75\n" +
+	"5178.00 .14 .5 P 1\n5178.50,1D-1 ! continued\n1.5 R 9\n"
+
 func TestReadMolecularCatalogBands(t *testing.T) {
-	const file = "1\nMgH\n2\nMgH # MG,H # 0,0|1,0\n" +
-		".2 1.27 25 24 1 1.2 2 0 0\n\n.5\n" +
-		".9\n.2\n" + // PFANT list-directed continuation across records.
-		"0 1000\n5 4\n300 310\n1 .75\n" +
-		"5178.00 .14 .5 P 1\n5178.50,1D-1 ! continued\n1.5 R 9\n"
-	systems, err := ReadMolecularCatalog(strings.NewReader(file))
+	systems, err := ReadMolecularCatalog(strings.NewReader(testMolecularCatalog))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +30,7 @@ func TestReadMolecularCatalogBands(t *testing.T) {
 		len(band.Lines) != 1 || band.Lines[0].WavelengthAngstrom != 5178.5 || band.Lines[0].J != 1.5 || band.Lines[0].HonlLondon != .1 {
 		t.Fatalf("invalid second band: %+v", band)
 	}
-	if _, err := ReadMolecularCatalog(strings.NewReader(strings.Replace(file, "P 1", "P 9", 1))); err == nil {
+	if _, err := ReadMolecularCatalog(strings.NewReader(strings.Replace(testMolecularCatalog, "P 1", "P 9", 1))); err == nil {
 		t.Fatal("expected a premature end-of-species error")
 	}
 }

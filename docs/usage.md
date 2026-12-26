@@ -284,6 +284,11 @@ error with the affected atmospheric layer. [Reproduce the full-catalog compariso
 ## Synthesize molecular absorption
 
 Read a PFANT molecular line file with `pfantio.ReadMolecularCatalog`.
+When a run needs both catalogs, `pfantio.ReadLineCatalogs(atoms, molecules, 2)`
+can parse the independent readers concurrently. Use a worker limit of zero
+or one for serial loading. The returned transitions and species can be
+shared read-only across runs.
+
 Pass the returned electronic systems to `synthesis.CalculateSpectrum`
 in `SpectrumOptions.Molecular` together with their equilibrium table and
 microturbulence.

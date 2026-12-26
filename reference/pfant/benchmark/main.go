@@ -64,7 +64,7 @@ func main() {
 		writeHydrogen(config, workers)
 	}
 	if phase == "pfant" || (phase == "pipeline" || phase == "pipeline-nulbad") {
-		writeSpectra(config, workers, must(strconv.ParseFloat(os.Args[3], 64)), readCatalogs())
+		writeSpectra(config, workers, must(strconv.ParseFloat(os.Args[3], 64)), readCatalogs(workers))
 	}
 	if phase == "pipeline-nulbad" {
 		writeBroadenedSpectra(workers, must(strconv.ParseFloat(os.Args[4], 64)), must(strconv.ParseFloat(os.Args[5], 64)))
@@ -183,23 +183,24 @@ type spectrumCatalogs struct {
 	molecules   []molecular.Species
 }
 
-func readCatalogs() spectrumCatalogs {
+func readCatalogs(workers int) spectrumCatalogs {
 	atoms := must(os.Open("atoms.dat"))
 	defer atoms.Close()
 	partitions := must(os.Open("partit.dat"))
 	defer partitions.Close()
 	molecules := must(os.Open("molecules.dat"))
 	defer molecules.Close()
+	lines := must(pfantio.ReadLineCatalogs(atoms, molecules, workers))
 	return spectrumCatalogs{
-		transitions: must(pfantio.ReadAtomicTransitions(atoms)),
+		transitions: lines.Atomic,
 		partitions:  must(pfantio.ReadAtomicPartitions(partitions)),
-		molecules:   must(pfantio.ReadMolecularCatalog(molecules)),
+		molecules:   lines.Molecular,
 	}
 }
 
 func writePipelineBatch(paths []string, workers int, width float64) {
 	root := must(os.Getwd())
-	catalogs := readCatalogs()
+	catalogs := readCatalogs(workers)
 	for _, path := range paths {
 		check(os.Chdir(filepath.Dir(path)))
 		config := readConfig("main.dat")
