@@ -9,6 +9,12 @@ published versions, download URLs, sizes, and SHA-256 checksums.
 PFANT at `ftp://astroweb.iag.usp.br/barbuy/PFANT/grid.moo`. The hosted
 copy contains 520 atmosphere models.
 
+The grid version's `header_index` manifest entry describes its optional
+companion file. The index contains the existing model headers and is
+bound to the published grid's size and ETag. GoFANT can use it to open a
+remote grid faster. The standard reader works with `grid.moo` alone.
+[SDK usage](usage.md#load-from-another-source)
+
 `marcs/grid/pfant` mirrors PFANT's bundled 525-model
 `grid.mod` at the pinned revision. Use this 616 KiB, models-only grid
 for atmosphere interpolation or hydrogen profiles. The hydro2 reference

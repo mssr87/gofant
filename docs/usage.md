@@ -128,10 +128,50 @@ to `atmosphere.Interpolate` or `atmosphere.NewGrid`.
 `ReadModelGrid` accepts any `io.Reader`, including an HTTP response body.
 `ReadMOOGrid` accepts an `io.ReaderAt` and the size of its source in bytes.
 For bytes already in memory, pass `bytes.NewReader(data)` and
-`int64(len(data))`. A separate HTTP range reader can implement the same
-interface for lazy remote reads. The caller supplies and manages the
-source, including any authentication or caching. There is no plugin
-registration step.
+`int64(len(data))`. Your existing `grid.moo` is sufficient for local and
+HTTP sources. The companion index is an optional way to open a remote
+grid faster.
+
+For a remote grid, import `github.com/mssr87/gofant/httpio` and use a
+versioned MARCS URL from the dataset manifest.
+
+```go
+source, err := httpio.OpenRange(ctx, client, gridURL)
+if err != nil {
+	return err
+}
+moo, err := pfantio.ReadMOOGrid(source, source.Size())
+if err != nil {
+	return err
+}
+model, opacity, selection, err := moo.Grid().InterpolateWithOpacity(
+	target, atmosphere.Options{}, moo.ReadOpacity,
+)
+```
+
+Keep `ctx` active for as long as the grid will load opacity. Supply an
+HTTP client with a request timeout and any required authentication.
+The source probes with a one-byte request and uses a strong HTTP ETag
+to keep subsequent reads on the same object. The code above reads each
+MARCS header separately. If you have a companion header index, pass its
+reader to `pfantio.ReadMOOGridWithIndex` instead of `ReadMOOGrid`.
+The published MARCS grid lists the optional file under `header_index`
+in its manifest version entry.
+[Dataset manifest](https://data.mssr87.org/gofant/manifest.json)
+
+```go
+moo, err := pfantio.ReadMOOGridWithIndex(source, source.Size(), source.ETag(), indexBody)
+```
+
+Here `indexBody` is a reader for the trusted index of the same grid
+version. If it is hosted, check the status of its GET response and close
+the body after opening the grid. The indexed path uses the initial probe
+and the index to prepare the grid. Subsequent range requests fetch
+selected opacity tables. Reuse the open grid for later targets.
+For sequential inputs such as the line catalogs, pass a normal HTTP GET
+response body directly to the parser.
+[Generate a header index](../reference/innewmarcs/README.md#generate-a-remote-grid-header-index)
+[Remote grid comparison](pfant-comparisons.md#remote-marcs-grid-access)
 
 Use `pfantio.WriteModel` or `pfantio.WriteOpacity` with an `io.Writer`
 to encode the results.

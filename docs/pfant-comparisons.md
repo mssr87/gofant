@@ -342,3 +342,52 @@ catalog accumulation order are preserved. The preparation changes
 alone reduced the four-target batch time by 6.5%. The concurrent
 loader reduced its own wall time by 34%, with an observed 12 MiB
 increase in peak RSS.
+
+## Remote MARCS grid access
+
+One run against the published 520-model MARCS v1.0.0 grid compared
+the HTTP range reader with the same grid on local disk. Model selection,
+atmosphere layers, and opacity arrays agreed exactly for both targets.
+The local header scan took about 60 ms. Downloading the complete
+object would transfer about 241 MiB.
+
+| Phase | HTTP requests | Response body bytes | Elapsed |
+| --- | ---: | ---: | ---: |
+| Open and scan model headers | 521 | 628,161 | 26.54 s |
+| Exact solar target | 1 | 484,692 | 0.17 s |
+| Off-grid target with eight distinct models | 8 | 3,877,536 | 1.20 s |
+
+The header timing includes the one-byte size and ETag probe. Target
+timings include comparison with local interpolation. This is a
+single network measurement. The header scan dominates startup latency,
+so a compact header index would make the biggest difference for
+remote use.
+
+```sh
+GOFANT_REMOTE_MOO_URL=https://data.mssr87.org/gofant/marcs/grid/barbuy-pfant/v1.0.0/grid.moo \
+GOFANT_LOCAL_MOO=/path/to/grid.moo \
+go test -count=1 -v ./pfantio -run '^TestPublishedMOOGridHTTPRangeSource$'
+```
+
+A separate full download of the same public URL took **18.55 s** for
+252,663,840 bytes. The downloaded file matched the local grid byte for
+byte. On this connection, a single full download was faster than the
+521-request header scan.
+
+The compact index was **628,212 bytes**. With that index supplied
+locally and the grid still on R2, startup took **42 ms median** over
+three runs and made one remote grid request for the version probe.
+Both targets again matched the local grid exactly.
+
+After publishing the index alongside the grid, startup took **414 ms
+median** over three runs. It used two requests and transferred 628,213
+body bytes, including the one-byte grid probe. The solar and off-grid
+results again matched the local grid. Add the index URL to the command
+above to reproduce the hosted test.
+
+```sh
+export GOFANT_REMOTE_MOO_INDEX_URL=https://data.mssr87.org/gofant/marcs/grid/barbuy-pfant/v1.0.0/grid.moo.index
+```
+
+[Dataset manifest](https://data.mssr87.org/gofant/manifest.json)
+[Generate a companion index](../reference/innewmarcs/README.md#generate-a-remote-grid-header-index)

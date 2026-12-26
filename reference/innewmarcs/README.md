@@ -65,3 +65,31 @@ The `.moo` records supply pressures via the embedded model, plus standard opacit
 As in PFANT, GoFANT takes the abundance header from the first selected model. It checks that all selected wavelength grids match before blending. GoFANT applies one shared depth alignment to pressure and opacity. When outer layers are trimmed in opacity mode, PFANT calls the pressure shift twice. The local reference grid has a common depth axis, so that difference is outside the real-grid comparison. A synthetic test covers trimming and confirms that the opacity reader loads only the distinct selected payloads. [PFANT alignment source](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/innewmarcs.f90#L352-L410)
 
 The synthetic regression uses depth-varying pressures and two selected models that start one layer apart. At the first shared depth, both input models have electron and gas pressures of 4 and 8 dyn/cm². GoFANT returns 4 and 8, as does pinned PFANT with opacity disabled. Pinned PFANT with opacity enabled returns approximately 4.899 and 9.798 because it takes pressure from one layer deeper in the shifted model. The remainder of the `.mod` and `.opa` fields, including the opacity ratios, matched byte for byte after excluding the pressure fields. The test checks the expected pressures at every shared depth so a double shift cannot pass unnoticed.
+
+## Generate a remote grid header index
+
+Generate this optional file to reduce remote startup requests. Callers
+using `pfantio.ReadMOOGrid` can use their existing `grid.moo` directly.
+
+Use the exact bytes of the published grid. Verify a local copy against
+the checksum in the dataset manifest before building the companion
+index. The `-version` value is the published object's strong ETag,
+including its quotes.
+
+```sh
+go run reference/innewmarcs/write-moo-index.go \
+  -version '"2250afcf0c16cc87327f9fe8d4ca82b1"' grid.moo > /tmp/grid.moo.index
+```
+
+This example uses the ETag observed for the [published MARCS v1.0.0 grid](https://data.mssr87.org/gofant/marcs/grid/barbuy-pfant/v1.0.0/grid.moo).
+Generate a new index for each new grid object version. The index stores
+the original model headers in record order with the source size and
+version. Supply it from local storage or host it alongside that
+version's grid.
+
+To exercise the indexed path against R2, add
+`GOFANT_LOCAL_MOO_INDEX=/tmp/grid.moo.index` to the
+[remote comparison command](../../docs/pfant-comparisons.md#remote-marcs-grid-access).
+Pass `GOFANT_REMOTE_MOO_INDEX_URL` to fetch the hosted index instead.
+Its URL is listed under `header_index` for the published MARCS version.
+[SDK usage](../../docs/usage.md#load-from-another-source)

@@ -26,11 +26,13 @@ See the [session check-ins](progress/README.md) for completed work, evidence, an
 
 ## Remote MARCS grid access
 
-Evaluate an optional HTTP range reader for `pfantio.ReadMOOGrid`. It would
-let callers read model headers and selected opacity tables from a versioned
-remote object without keeping a local copy or loading the whole grid into
-memory. The main design question is how to limit the number of requests
-during the initial header scan. [Tracking issue #6](https://github.com/mssr87/gofant/issues/6)
+The `httpio` SDK package lets callers pass a versioned HTTP object to
+`pfantio.ReadMOOGrid` and fetch model headers and selected opacity tables
+without a local copy. Callers can opt into faster remote startup with
+`pfantio.ReadMOOGridWithIndex` and a companion file. The standard
+`ReadMOOGrid` path works with the existing grid alone. With a hosted
+index, the indexed path uses one grid probe and one index fetch.
+[SDK usage](usage.md#load-from-another-source) · [Tracking issue #6](https://github.com/mssr87/gofant/issues/6)
 
 ## Future distributed batches
 
