@@ -4,12 +4,16 @@ These measurements compare GoFANT with PFANT commit
 [`49f397fa38a3e2917e4167a387bb716bd089638d`](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d).
 Compatibility checks and performance results use specific workloads.
 See [PFANT compatibility decisions](pfant-compatibility.md) for
-documented differences outside these measurements.
+documented differences outside these measurements. The results below
+cover several GoFANT revisions and workloads. Each section states where
+its timing begins and ends. The complete workflow is covered in the
+[nulbad comparison](#nulbad-and-the-complete-pipeline) and the
+[catalog loading and line preparation comparison](#concurrent-catalog-loading-and-shared-line-preparation).
 
 ## Benchmark setup
 
-The current benchmark uses the 520-model MARCS opacity grid and PFANT's
-bundled Arcturus composition and atmosphere settings. It uses full
+The stage and raw-spectrum pipeline benchmarks use the 520-model MARCS
+opacity grid and PFANT's bundled Arcturus composition and atmosphere settings. It uses full
 atomic and molecular catalogs, disk-integrated flux, H-alpha, and a
 0.02 Å sample step. The 6550–6570 Å window uses three intervals of up to
 8 Å. The 6500–6600 Å window uses ten 10 Å intervals. The grid is staged in

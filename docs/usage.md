@@ -1,5 +1,12 @@
 # Using GoFANT
 
+Use the SDK stages individually or connect them in PFANT pipeline order.
+
+- [Interpolate a MARCS atmosphere](#load-a-pfant-grid)
+- [Calculate hydrogen line profiles](#calculate-a-hydrogen-line-profile)
+- [Synthesize spectra](#calculate-a-continuum-spectrum) and [write PFANT files](#write-pfant-spectrum-files)
+- [Broaden and resample a spectrum](#broaden-and-resample-a-pfant-spectrum)
+
 ## Interpolate a model
 
 Save this example as `/tmp/gofant-example.go`. It uses two synthetic

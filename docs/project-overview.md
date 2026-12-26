@@ -1,29 +1,17 @@
 # GoFANT project overview
 
-The SDK covers atmosphere interpolation with `grid.mod` and `grid.moo`,
-hydrogen profiles and flux diagnostics, spectral synthesis, and
-`nulbad` resampling and broadening with PFANT-compatible files. The
-standalone CLI and orchestration are future milestones. Run `go test ./...` for the synthetic checks.
-[Pinned PFANT comparisons](pfant-comparisons.md)
+The Go SDK covers the four PFANT stages from atmosphere interpolation to
+broadened spectra. Callers can use stages independently and exchange
+PFANT-compatible files with `pfantio`. High-level orchestration and a
+standalone CLI are future milestones.
+[SDK usage](usage.md) · [Pinned PFANT comparisons](pfant-comparisons.md)
 
-## Atmosphere model compatibility
-
-**Optical-depth alignment differs intentionally from PFANT.** PFANT's
-`innewmarcs` uses a fixed step of 0.1 in log Rosseland optical depth to
-estimate how many outer layers to trim. GoFANT locates the shared starting
-depth in the model coordinates and verifies that the retained layers match
-within a tolerance for legacy floating-point rounding. Shared coordinates can be
-unevenly spaced. If the models need resampling to align, GoFANT returns an
-error. The three synthetic reference cases produce the same `modeles.mod`
-bytes as PFANT. [PFANT alignment source](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/innewmarcs.f90#L352-L410) · [Reference cases](../reference/innewmarcs/README.md)
-
-The opacity path reads model headers first and loads tables only for the
-selected models. Its `modeles.opa` output uses zero for layer fields that
-the `.moo` format omits, matching the pinned PFANT build on the local
-reference grid. [Opacity reference details](../reference/innewmarcs/README.md#opacity-output)
-
-See [PFANT compatibility decisions](pfant-compatibility.md) for the reasons
-behind behavioral differences and the evidence used to verify them.
+The scientific packages work with typed models, catalogs, and spectra.
+File parsing and formatting live in `pfantio`. Parsed catalogs and a
+prepared MARCS grid can be reused across runs. Callers can set worker
+limits for atmosphere batches, hydrogen transitions, wavelength
+intervals, and broadening.
+[PFANT compatibility decisions](pfant-compatibility.md)
 
 ## Implementation order
 
@@ -53,7 +41,7 @@ on one worker avoids transferring intermediate models and profiles. Workers
 can reuse local datasets or read versioned remote inputs through a range
 adapter when that access pattern makes sense.
 
-Evaluate this after the full synthesis pipeline is validated on one
-machine. Compare total throughput and data-transfer overhead with a local
-bounded batch. Record the inputs and dataset checksums with each job so a
-retry can reproduce the result.
+Use the validated single-machine pipeline as the baseline. Compare total
+throughput and data-transfer overhead with a local bounded batch. Record
+the inputs and dataset checksums with each job so a retry can reproduce
+the result.

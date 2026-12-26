@@ -1,25 +1,40 @@
 # gofant
 A modern Go reimplementation of PFANT for efficient, parallel stellar spectral synthesis.
 
-## Quick start
+## Use the Go SDK
 
-GoFANT currently ships as a Go library for stellar atmosphere interpolation,
-hydrogen line profiles, and spectral synthesis.
-Run the tests from a local checkout with Go 1.27.5 or later.
+GoFANT covers the workflow from MARCS atmosphere models to broadened
+spectra. Each stage is available as a Go package and can be used on its
+own. Callers connect the stages through the SDK.
+
+| PFANT stage | Go package | What it does |
+| --- | --- | --- |
+| `innewmarcs` | `atmosphere` | [Interpolate a MARCS atmosphere](docs/usage.md#load-a-pfant-grid) for the requested stellar parameters, with optional opacity tables. |
+| `hydro2` | `hydrogen` | [Calculate hydrogen line profiles](docs/usage.md#calculate-a-hydrogen-line-profile) and flux diagnostics from an atmosphere. |
+| `pfant` | `synthesis` | [Synthesize spectra](docs/usage.md#calculate-a-continuum-spectrum) with continuum, hydrogen, atomic, and molecular absorption. [Stream wavelength blocks](docs/usage.md#stream-spectrum-files-with-bounded-parallelism) with a configurable worker limit. |
+| `nulbad` | `spectrum` | [Resample and broaden a spectrum](docs/usage.md#broaden-and-resample-a-pfant-spectrum), with optional conversion of absolute flux to per-angstrom units. |
+
+Use Go 1.27.5 or later. Add the synthesis package to your Go module with
+
+```sh
+go get github.com/mssr87/gofant/synthesis
+```
+
+The [SDK guide](docs/usage.md) shows the inputs for each stage and the
+`pfantio` adapters for legacy PFANT files. Download the shared inputs and
+example run settings from the [dataset manifest](https://data.mssr87.org/gofant/manifest.json).
+[Dataset provenance](docs/datasets.md)
+
+## Verify the results
+
+Run the Go tests from a checkout. The normal suite uses checked-in fixtures.
 
 ```sh
 go test ./...
 ```
 
-To interpolate an atmosphere from in-memory models, import
-`github.com/mssr87/gofant/atmosphere` and call
-`atmosphere.Interpolate(models, target, atmosphere.Options{})`.
-Follow the [runnable examples](docs/usage.md) to try it with synthetic
-models or [load a published MARCS grid](docs/usage.md#load-a-pfant-grid)
-with the `pfantio` package. You can also [calculate hydrogen line profiles](docs/usage.md#calculate-a-hydrogen-line-profile)
-and [stream synthesized spectra to PFANT files](docs/usage.md#stream-spectrum-files-with-bounded-parallelism).
-
-For the reference dataset and optional PFANT check, see the [MARCS grid comparison](docs/usage.md#run-the-marcs-grid-comparison).
-See [PFANT comparisons](docs/pfant-comparisons.md) for performance and output parity across the synthesis pipeline.
-The [project overview](docs/project-overview.md) tracks what is implemented
-and what comes next.
+See the [pinned PFANT comparisons](docs/pfant-comparisons.md) for numerical
+validation, runtime, and peak memory by stage and for the
+[complete workflow through broadening](docs/pfant-comparisons.md#nulbad-and-the-complete-pipeline).
+The [project overview](docs/project-overview.md) tracks the implementation
+and upcoming SDK work.

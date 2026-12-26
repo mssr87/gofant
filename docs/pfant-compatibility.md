@@ -118,3 +118,21 @@ defined integration count when beta plus gamma reaches 20. GoFANT returns
 an error in that branch. It also reports requests outside the free-free
 Gaunt table, where PFANT can continue with an undefined table value.
 [PFANT impact integral](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L140-L177) · [PFANT continuum table lookup](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L7108-L7165)
+
+## Keep the later value at shared spectrum boundaries
+
+PFANT's spectrum files contain both intervals' values at a shared
+wavelength. GoFANT preserves both in the legacy block files. Its
+uniform spectrum output and the `nulbad` input reader keep the later
+value, following the pinned `nulbad` reader. The solar comparison
+observed different values at shared boundaries with hydrogen absorption.
+[Multi-interval reference](../reference/pfant/README.md#multi-interval-synthesis)
+
+## Support resampling without Gaussian broadening
+
+GoFANT treats a zero Gaussian width as an identity kernel. The pinned
+`nulbad` formula divides by zero at that width. For positive widths,
+GoFANT follows the original Gaussian cutoff and trims the wavelengths
+without full kernel support. The writer preserves the two legacy
+headers and writes round-trip decimal wavelength and flux values.
+[Nulbad primitives](../reference/pfant-numerics/README.md#nulbad-primitives) · [Spectrum post-processing](usage.md#broaden-and-resample-a-pfant-spectrum)
