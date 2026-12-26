@@ -204,6 +204,193 @@ successful target, and can write or hand off each result as it arrives.
 The batch stops on the first reported error or cancellation. Keeping every
 emitted result in your callback increases memory with the batch size.
 
+## Calculate a continuum spectrum
+
+Use `synthesis.CalculateContinuum` with the model and opacity from
+`InterpolateWithOpacity` and the table from `ReadIonizationTable`.
+
+```go
+spectrum, err := synthesis.CalculateContinuum(model, opacity, table,
+	synthesis.Interval{StartAngstrom: 6550, EndAngstrom: 6570, StepAngstrom: 0.02},
+	synthesis.FluxOptions{UseDiskPosition: true, Mu: 1},
+)
+```
+
+The example requests disk-center intensity for a single interval. The
+default options calculate disk-integrated flux. Results contain wavelengths
+in Å and unscaled values per unit frequency in cgs. For a comparison with
+PFANT's printed `flux.cont`, load its binary model with `ReadModelGrid`
+and combine it with the corresponding text opacity file using
+`ReadOpacity`, which supplies the same rounded pressures PFANT uses.
+[Reproduce the continuum comparison](../reference/pfant/README.md#go-continuum-and-h-alpha-calculation)
+
+## Synthesize a hydrogen line spectrum
+
+Pass an optical depth profile from `hydrogen.CalculateProfiles` to
+`synthesis.CalculateHydrogenSpectrum` with the matching atmosphere and
+the same continuum inputs.
+
+```go
+spectrum, err := synthesis.CalculateHydrogenSpectrum(model, opacity, table,
+	synthesis.Interval{StartAngstrom: 6550, EndAngstrom: 6570, StepAngstrom: 0.02},
+	synthesis.FluxOptions{UseDiskPosition: true, Mu: 1},
+	profile,
+)
+```
+
+The result contains wavelengths, line flux, continuum flux, and their
+ratio. To reproduce PFANT's file-based workflow, use
+`pfantio.ReadHydrogenProfile` with the atmosphere's layer count. Assign
+the returned wavelengths and depths to a `hydrogen.OpticalDepthProfile`
+with the same layer count. The file reader preserves the values rounded
+by the PFANT profile format.
+[Reproduce the solar H-alpha comparison](../reference/pfant/README.md#go-continuum-and-h-alpha-calculation)
+
+## Synthesize atomic absorption lines
+
+Read PFANT's `atoms.dat`, `partit.dat`, and `abonds.dat` with
+`pfantio.ReadAtomicTransitions`, `pfantio.ReadAtomicPartitions`, and
+`pfantio.ReadAtomicAbundances`. Supply the abundance offset in dex when
+reading the abundances, and pass your selected transitions in catalog
+order. The synthesis interval includes contributions from line wings
+whose centers lie just outside the window. Read `dissoc.dat` with
+`pfantio.ReadDissociationTable` to synthesize carbon and oxygen lines.
+Use the same abundance offset in dex for both tables.
+
+```go
+spectrum, err := synthesis.CalculateSpectrum(model, opacity, table,
+	synthesis.Interval{StartAngstrom: 6550, EndAngstrom: 6570, StepAngstrom: 0.02},
+	synthesis.SpectrumOptions{
+		Flux: synthesis.FluxOptions{UseDiskPosition: true, Mu: 1},
+		Atomic: &synthesis.AtomicOptions{
+			Transitions:           transitions,
+			Partitions:            partitions,
+			AbundancesPerHydrogen: abundances,
+			MicroturbulenceKMS:    []float64{1},
+			Dissociation:          &dissociation,
+			AbundanceOffsetDex:    abundanceOffsetDex,
+		},
+	},
+)
+```
+
+Set `SpectrumOptions.Hydrogen` to a hydrogen optical-depth profile to
+combine the line sources. The atomic calculation takes neutral and
+singly ionized transitions with matching abundance and partition data.
+For carbon and oxygen, synthesis uses the calculated partial pressures
+from the dissociation table. A failed equilibrium solve returns an
+error with the affected atmospheric layer. [Reproduce the full-catalog comparison](../reference/pfant/README.md#full-atomic-catalog)
+
+## Synthesize molecular absorption
+
+Read a PFANT molecular line file with `pfantio.ReadMolecularCatalog`.
+Pass the returned electronic systems to `synthesis.CalculateSpectrum`
+in `SpectrumOptions.Molecular` together with their equilibrium table and
+microturbulence.
+
+```go
+spectrum, err := synthesis.CalculateSpectrum(model, opacity, table,
+	synthesis.Interval{StartAngstrom: 5177, EndAngstrom: 5179, StepAngstrom: 0.02},
+	synthesis.SpectrumOptions{
+		Flux: synthesis.FluxOptions{UseDiskPosition: true, Mu: 1},
+		Molecular: &synthesis.MolecularOptions{
+			Species:            species,
+			Dissociation:       &dissociation,
+			AbundanceOffsetDex: abundanceOffsetDex,
+			MicroturbulenceKMS: []float64{1},
+		},
+	},
+)
+```
+
+Enable `SpectrumOptions.Atomic` to synthesize both sources together.
+Use the same dissociation table and abundance offset when setting them
+on both sources. The calculation shares the equilibrium solve across
+absorption sources. [Reproduce the MgH comparison](../reference/pfant/README.md#mgh-molecular-absorption)
+
+## Synthesize a wavelength span in intervals
+
+Use `synthesis.CalculateSpectrumRange` for a wide wavelength span. The
+interval width must be a multiple of the sample spacing.
+
+```go
+spectrum, err := synthesis.CalculateSpectrumRange(model, opacity, table,
+	synthesis.Interval{StartAngstrom: 6558, EndAngstrom: 6569, StepAngstrom: 0.02},
+	4, options,
+)
+```
+
+Each interval evaluates its own continuum endpoints. The result keeps
+one sample per wavelength, using the next interval's value where
+intervals meet, as PFANT's spectrum reader does.
+[Reproduce the multi-interval comparison](../reference/pfant/README.md#multi-interval-synthesis)
+
+## Write PFANT spectrum files
+
+For multiple hydrogen lines, set `SpectrumOptions.HydrogenProfiles`
+to the profiles in catalog order. GoFANT sums their optical depths
+before computing emergent flux.
+
+Use `synthesis.CalculateSpectrumBlocks` to retain the legacy interval
+boundaries, then pass those blocks to `pfantio.WriteSpectrumFiles` along
+with a `pfantio.SpectrumFileHeader` containing the run metadata, the
+original wavelength bounds, and the sampling step.
+
+```go
+blocks, err := synthesis.CalculateSpectrumBlocks(model, opacity, table, span, width, options)
+if err != nil {
+	return err
+}
+legacy := make([]pfantio.SpectrumBlock, len(blocks))
+for i, block := range blocks {
+	legacy[i] = pfantio.SpectrumBlock(block)
+}
+return pfantio.WriteSpectrumFiles(
+	pfantio.SpectrumFileWriters{Line: spec, Continuum: cont, Normalized: norm},
+	header, legacy,
+)
+```
+
+Here `spec`, `cont`, and `norm` are open writers. The file writer applies
+PFANT's 10⁵ scale to the two absolute flux columns. The original
+`nulbad` accepts the resulting files.
+[Reproduce the Balmer comparison](../reference/pfant/README.md#multiple-balmer-lines-and-legacy-spectrum-output)
+
+### Stream spectrum files with bounded parallelism
+
+Use `synthesis.StreamSpectrumBlocks` to write each interval as it
+becomes available. The callback receives blocks in wavelength order
+with the total block count required by the PFANT headers. Keep parsed
+atomic and molecular catalogs read-only to reuse them across runs.
+
+```go
+var writer *pfantio.SpectrumFileWriter
+err := synthesis.StreamSpectrumBlocks(ctx, model, opacity, table, span, width, options,
+	synthesis.BlockOptions{Workers: 4},
+	func(index, count int, block synthesis.Spectrum) error {
+		if index == 0 {
+			var err error
+			writer, err = pfantio.NewSpectrumFileWriter(
+				pfantio.SpectrumFileWriters{Line: spec, Continuum: cont, Normalized: norm},
+				header, count,
+			)
+			if err != nil {
+				return err
+			}
+		}
+		return writer.WriteBlock(pfantio.SpectrumBlock(block))
+	})
+if err != nil {
+	return err
+}
+return writer.Finish()
+```
+
+Zero or one worker runs serially. The worker limit covers blocks still
+being calculated and completed blocks awaiting delivery. Scratch memory
+grows with the number of intervals in flight. A failed or canceled run
+can leave partial output files. The caller owns the underlying writers.
+
 ## Run the MARCS grid comparison
 
 With Docker available and the [MARCS grid](#load-a-pfant-grid) in place,

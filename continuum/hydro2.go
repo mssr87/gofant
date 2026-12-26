@@ -18,6 +18,16 @@ import (
 // center for each layer, in cm² per hydrogen nucleus. Hydro2 uses this value
 // for flux diagnostics. Prepared equilibrium populations may serve any line.
 func Hydro2Opacity(model atmosphere.Model, populations []equilibrium.HydrogenPopulation, wavelengthAngstrom float64) ([]float64, error) {
+	return continuumOpacity(model, populations, wavelengthAngstrom, true)
+}
+
+// SynthesisOpacity calculates the first coefficient from the PFANT
+// synthesis mode of absoru_, in cm² per hydrogen nucleus.
+func SynthesisOpacity(model atmosphere.Model, populations []equilibrium.HydrogenPopulation, wavelengthAngstrom float64) ([]float64, error) {
+	return continuumOpacity(model, populations, wavelengthAngstrom, false)
+}
+
+func continuumOpacity(model atmosphere.Model, populations []equilibrium.HydrogenPopulation, wavelengthAngstrom float64, hydro2 bool) ([]float64, error) {
 	if len(model.Layers) == 0 || len(model.Layers) != len(populations) || !finite(wavelengthAngstrom) || wavelengthAngstrom <= 0 {
 		return nil, fmt.Errorf("invalid continuum wavelength or layer dimensions")
 	}
@@ -25,7 +35,7 @@ func Hydro2Opacity(model atmosphere.Model, populations []equilibrium.HydrogenPop
 	start, _ := edgeIndex(hydrogenEdges[:], wl)
 	var g [19]float64
 	for i := start; i < len(g); i++ {
-		g[i] = boundGaunt(i+1, wl, float64(hydrogenEdges[i]))
+		g[i] = boundGaunt(i+1, wl, float64(hydrogenEdges[i]), hydro2)
 	}
 	rayleigh := func(w float64, a, b, c float32) float64 {
 		w2 := w * w
@@ -36,14 +46,14 @@ func Hydro2Opacity(model atmosphere.Model, populations []equilibrium.HydrogenPop
 	if wl > 1026 {
 		scatterH = rayleigh(wl, 5.799e-13, 1.422e-6, 2.784)
 	}
-	scatterH2 := rayleigh(max(wl, 1200), 8.14e-14, 1.28e-6, 1.61)
+	scatterH2 := rayleigh(max(wl, 1200), 8.14e-13, 1.28e-6, 1.61)
 	opacity := make([]float64, len(populations))
 	for i, p := range populations {
 		theta := model.Layers[i].Theta
 		if !finite(theta) || theta <= 0 || !finite(p.HydrogenNuclei) || p.HydrogenNuclei <= 0 {
 			return nil, fmt.Errorf("invalid continuum inputs at layer %d", i)
 		}
-		coefficients, err := speciesOpacity(theta, wl, g[start:], start)
+		coefficients, err := speciesOpacity(theta, wl, g[start:], start, hydro2)
 		if err != nil {
 			return nil, fmt.Errorf("continuum at layer %d: %w", i, err)
 		}
@@ -83,7 +93,7 @@ func edgeIndex(edges []float32, wavelength float64) (int, bool) {
 }
 
 // boundGaunt is the Menzel–Pekeris/Hagihara–Soma bound-free correction.
-func boundGaunt(level int, wavelength, edge float64) float64 {
+func boundGaunt(level int, wavelength, edge float64, hydro2 bool) float64 {
 	if level > 7 {
 		return 1
 	}
@@ -94,7 +104,7 @@ func boundGaunt(level int, wavelength, edge float64) float64 {
 	}
 	n := float64(level)
 	z := wavelength * (n * n) / difference
-	if z <= single(1e-37) {
+	if hydro2 && z <= single(1e-37) {
 		return 0
 	}
 	r := math.Sqrt(z)

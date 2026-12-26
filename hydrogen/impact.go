@@ -8,6 +8,8 @@ package hydrogen
 import (
 	"fmt"
 	"math"
+
+	"github.com/mssr87/gofant/internal/numerics"
 )
 
 const pfantPi = float64(float32(math.Pi))
@@ -98,7 +100,7 @@ func maltProfile(beta, gamma float64, grid, table []float64) (float64, error) {
 	h1, h2 := extent/float64(n1), (20-extent)/float64(n2)
 	sample := func(x float64) float64 {
 		delta := beta - x
-		return quadraticSample(grid, table, math.Abs(x)) * gamma / (float64(gamma*gamma) + float64(delta*delta))
+		return numerics.QuadraticSample(grid, table, math.Abs(x)) * gamma / (float64(gamma*gamma) + float64(delta*delta))
 	}
 	integrate := func(n int, step float64, x *float64, sum float64) (float64, float64) {
 		last := 0.0

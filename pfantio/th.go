@@ -6,6 +6,7 @@
 package pfantio
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -17,6 +18,81 @@ import (
 )
 
 const thMaxWavelengths = 100 // PFANT's MAX_FILETOH_JMAX.
+
+// ReadHydrogenProfile decodes a PFANT .th file into the wavelength and
+// layer-major optical depths used by synthesis. The file must have the
+// same layer count as the atmosphere.
+func ReadHydrogenProfile(r io.Reader, layers int) (wavelengthsAngstrom, depth []float64, err error) {
+	scanner := bufio.NewScanner(r)
+	lineNumber := 0
+	read := func() (string, error) {
+		if scanner.Scan() {
+			lineNumber++
+			return scanner.Text(), nil
+		}
+		if err := scanner.Err(); err != nil {
+			return "", err
+		}
+		return "", io.ErrUnexpectedEOF
+	}
+	if _, err := read(); err != nil {
+		return nil, nil, fmt.Errorf("read .th title: %w", err)
+	}
+	header, err := read()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read .th layer count: %w", err)
+	}
+	fileLayers, err := strconv.Atoi(strings.TrimSpace(header[:min(6, len(header))]))
+	if err != nil || fileLayers < 1 || fileLayers > modMaxLayers {
+		return nil, nil, fmt.Errorf("invalid .th layer count")
+	}
+	if layers != fileLayers {
+		return nil, nil, fmt.Errorf(".th has %d layers, atmosphere has %d", fileLayers, layers)
+	}
+	header, err = read()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read .th wavelength count: %w", err)
+	}
+	waves, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || waves < 1 || waves > thMaxWavelengths {
+		return nil, nil, fmt.Errorf("invalid .th wavelength count")
+	}
+	readFields := func(dst []float64, width, digits int) error {
+		for row := 0; row < len(dst); row += 5 {
+			count := min(5, len(dst)-row)
+			line, err := read()
+			if err != nil {
+				return fmt.Errorf("read .th line %d: %w", lineNumber+1, err)
+			}
+			if len(line) < count*width {
+				return fmt.Errorf("short .th record at line %d", lineNumber)
+			}
+			for j := range count {
+				value, err := absoruNumber(line[j*width:(j+1)*width], digits)
+				if err != nil {
+					return fmt.Errorf(".th line %d: %w", lineNumber, err)
+				}
+				dst[row+j] = value
+			}
+		}
+		return nil
+	}
+
+	wavelengthsAngstrom = make([]float64, waves)
+	depth = make([]float64, layers*waves)
+	if err := readFields(wavelengthsAngstrom, 14, 3); err != nil {
+		return nil, nil, err
+	}
+	for i, wavelength := range wavelengthsAngstrom {
+		if wavelength <= 0 || (i > 0 && wavelength <= wavelengthsAngstrom[i-1]) {
+			return nil, nil, fmt.Errorf("invalid .th wavelength at index %d", i)
+		}
+	}
+	if err := readFields(depth, 12, 4); err != nil {
+		return nil, nil, err
+	}
+	return wavelengthsAngstrom, depth, nil
+}
 
 // WriteHydrogenProfile writes a PFANT .th profile, such as thalpha.
 // The header uses the model's metadata. Depth values are dimensionless

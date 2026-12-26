@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
+
+	"github.com/mssr87/gofant/internal/numerics"
 )
 
 const resonanceSamples = 211
@@ -174,5 +176,5 @@ func resonanceSample(x, y []float64, at float64, cursor *int) float64 {
 		index++
 	}
 	*cursor = index
-	return quadraticSampleAt(x, y, at, index)
+	return numerics.QuadraticSampleAt(x, y, at, index)
 }

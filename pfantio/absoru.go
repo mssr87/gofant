@@ -48,6 +48,10 @@ func ReadIonizationTable(r io.Reader) (equilibrium.IonizationTable, error) {
 	if err != nil {
 		return equilibrium.IonizationTable{}, err
 	}
+	metals, err := number(header[:15], 7)
+	if err != nil {
+		return equilibrium.IonizationTable{}, err
+	}
 	helium, err := number(header[15:30], 7)
 	if err != nil {
 		return equilibrium.IonizationTable{}, err
@@ -61,7 +65,7 @@ func ReadIonizationTable(r io.Reader) (equilibrium.IonizationTable, error) {
 		return equilibrium.IonizationTable{}, fmt.Errorf("absoru2 line %d: invalid metal count %q", lineNumber, counts[:2])
 	}
 
-	table := equilibrium.IonizationTable{HeliumPerHydrogen: helium, Metals: make([]equilibrium.Metal, count)}
+	table := equilibrium.IonizationTable{HeliumPerHydrogen: helium, MetalsPerHydrogen: metals, Metals: make([]equilibrium.Metal, count)}
 	for i := range table.Metals {
 		row, err := read(38)
 		if err != nil {
@@ -102,6 +106,24 @@ func ReadIonizationTable(r io.Reader) (equilibrium.IonizationTable, error) {
 }
 
 func absoruNumber(field string, digits int) (float64, error) {
+	// Ordinary list-directed decimals need no Fortran normalization.
+	if digits == 0 && field != "" {
+		decimal := true
+		for i := range len(field) {
+			c := field[i]
+			if c != '.' && (c < '0' || c > '9') && !(i == 0 && (c == '+' || c == '-')) {
+				decimal = false
+				break
+			}
+		}
+		if decimal {
+			value, err := strconv.ParseFloat(field, 64)
+			if err != nil {
+				return 0, fmt.Errorf("invalid number %q", field)
+			}
+			return value, nil
+		}
+	}
 	// Fortran's formatted reads ignore blanks and supply the implied decimal
 	// when the field lacks a point. An exponent may omit its letter.
 	s := strings.ToLower(strings.ReplaceAll(field, " ", ""))

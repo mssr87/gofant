@@ -6,5 +6,6 @@ same check-in.
 - [2026-12-23 · Numerical primitives and atmosphere interpolation](2026-12-23.md)
 - [2026-12-24 · Public grid loading and hydrogen profiles](2026-12-24.md)
 - [2026-12-25 · Local PFANT inputs](2026-12-25.md)
+- [2026-12-26 · Arcturus synthesis validation](2026-12-26.md)
 
 See the [implementation order](../project-overview.md#implementation-order) for the project roadmap.

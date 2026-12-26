@@ -89,21 +89,7 @@ func CalculateFlux(model atmosphere.Model, line OpticalDepthProfile, continuumPe
 	integrate := func(opticalDepth []float64) float64 {
 		sum := 0.0
 		for k, node := range nodes {
-			// faitk30 advances linearly, checking the two ends first.
-			start := 0
-			if node >= opticalDepth[2] {
-				if node > opticalDepth[n-2] {
-					start = n - 3
-				} else {
-					for j := 2; j <= n-2; j++ {
-						if node <= opticalDepth[j] {
-							start = j - 2
-							break
-						}
-					}
-				}
-			}
-			value := numerics.NevilleCubic(opticalDepth[start:start+4], source[start:start+4], node)
+			value := numerics.SampleOpticalDepth(opticalDepth, source, node)
 			sum += float64(weights[k] * value)
 		}
 		return sum

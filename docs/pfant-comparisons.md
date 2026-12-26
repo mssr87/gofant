@@ -1,0 +1,228 @@
+# GoFANT and pinned PFANT comparisons
+
+These measurements compare GoFANT with PFANT commit
+[`49f397fa38a3e2917e4167a387bb716bd089638d`](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d).
+Compatibility checks and performance results use specific workloads.
+See [PFANT compatibility decisions](pfant-compatibility.md) for
+documented differences outside these measurements.
+
+## Benchmark setup
+
+The current benchmark uses the 520-model MARCS opacity grid and PFANT's
+bundled Arcturus composition and atmosphere settings. It uses full
+atomic and molecular catalogs, disk-integrated flux, H-alpha, and a
+0.02 Å sample step. The 6550–6570 Å window uses three intervals of up to
+8 Å. The 6500–6600 Å window uses ten 10 Å intervals. The grid is staged in
+the container before timing.
+
+Figures are medians of five warm runs in an ARM64 Linux container on an
+Apple Silicon host. PFANT uses gfortran 12 with
+`-O2 -ffp-contract=off`. GoFANT uses Go 1.27.5 and the public SDK.
+Wall times include process startup, reading stage inputs, and writing
+output files. Peak RSS is the maximum resident memory in a process.
+For the sequential PFANT pipeline, it is the largest stage-process peak,
+including its shell launcher. The timed runs use local files and omit
+dataset downloads, compilation, and output comparison.
+
+Run the benchmark from the repository root with the local
+[MARCS opacity grid](usage.md#load-a-pfant-grid), Docker, and Go.
+
+```sh
+sh reference/pfant/benchmark/compare.sh /path/to/grid.moo
+```
+
+The harness emits raw CSV samples and checks the generated files byte for
+byte. It uses the pinned reference image and all generated files stay in
+temporary directories. [Benchmark harness](../reference/pfant/benchmark/compare.sh)
+
+## `innewmarcs` · Atmosphere interpolation
+
+The current run interpolates one off-grid Arcturus atmosphere and writes
+`modeles.mod` and `modeles.opa`. Both files match byte for byte.
+
+| Window (Å) | Engine | Workers | Wall time | Peak RSS | Speedup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 6550–6570 | PFANT | 1 | 92.8 ms | 505.4 MiB | — |
+| 6550–6570 | GoFANT | 1 | 10.4 ms | 18.7 MiB | 8.88× |
+
+GoFANT reads model headers and loads opacities for the selected models.
+Both engines start the timed stage with the same local grid.
+[Reference validation](../reference/innewmarcs/README.md#opacity-output)
+
+An earlier end-to-end batch benchmark alternated 24 exact solar and
+eight-model off-grid targets. Optimized PFANT took 1,889 ms and peaked
+at 511 MiB. GoFANT prepared the grid once and took 159 ms at one worker
+(27 MiB), 121 ms at four (39 MiB), and 122 ms at eight (71 MiB). Each
+candidate wrote both files per target, and all output pairs matched.
+[Batch benchmark and scope](progress/2026-12-23.md#bounded-parallel-opacity-batches)
+
+## `hydro2` · Hydrogen line profiles
+
+The stage starts with the serialized Arcturus atmosphere, reads the
+H-alpha catalog entry, calculates the profile with flux diagnostics
+enabled, and writes the H-alpha file. The two profile files match
+byte for byte.
+
+| Window (Å) | Engine | Workers | Wall time | Peak RSS | Speedup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 6550–6570 | PFANT | 1 | 55.7 ms | 6.0 MiB | — |
+| 6550–6570 | GoFANT | 1 | 8.8 ms | 4.1 MiB | 6.34× |
+
+The separate hydro2 reference harness covers all five documented
+Balmer lines and additional broadening and atmosphere cases. The
+12-profile Go worker-scaling benchmark measures an in-memory Go
+workload and is reported separately.
+[Profile reference validation](../reference/hydro2/README.md) · [Go worker scaling](progress/2026-12-24.md#hydrogen-profile-validation-and-concurrency)
+
+## `pfant` · Spectral synthesis
+
+The timed stage reads the prepared atmosphere, opacity, H-alpha profile,
+and complete catalogs. It writes `flux.spec`, `flux.cont`, and
+`flux.norm`. The output files match byte for byte, including the
+samples at shared interval boundaries. In the parallel Go runs, only
+the wavelength intervals use multiple workers.
+
+| Window (Å) | Engine | Workers | Wall time | Peak RSS | Speedup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 6550–6570 | PFANT | 1 | 1.350 s | 396.5 MiB | — |
+| 6550–6570 | GoFANT | 1 | 0.634 s | 110.6 MiB | 2.13× |
+| 6550–6570 | GoFANT | 4 | 0.567 s | 99.0 MiB | 2.38× |
+| 6500–6600 | PFANT | 1 | 2.060 s | 399.1 MiB | — |
+| 6500–6600 | GoFANT | 1 | 0.963 s | 122.4 MiB | 2.14× |
+| 6500–6600 | GoFANT | 4 | 0.653 s | 116.6 MiB | 3.15× |
+
+The reference harness also covers solar and non-solar windows, raw flux
+and line-opacity comparisons, and multiple Balmer lines.
+[Synthesis reference validation](../reference/pfant/README.md)
+
+## Pipeline · MARCS grid to spectrum
+
+Both implementations open the grid and write the interpolated atmosphere,
+opacity, hydrogen profile, and all three spectra. GoFANT uses one SDK
+driver process and the same serialized handoffs used by the three PFANT
+executables. Timing the entire workflow includes those handoffs and the
+startup cost of each PFANT process. All six output files match byte for
+byte. GoFANT's four-worker run parallelizes only spectral synthesis.
+
+| Window (Å) | Engine | Workers | Wall time | Peak RSS | Speedup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 6550–6570 | PFANT | 1 | 1.475 s | 505.4 MiB | — |
+| 6550–6570 | GoFANT | 1 | 0.660 s | 112.2 MiB | 2.23× |
+| 6550–6570 | GoFANT | 4 | 0.576 s | 110.2 MiB | 2.56× |
+| 6500–6600 | PFANT | 1 | 2.268 s | 505.4 MiB | — |
+| 6500–6600 | GoFANT | 1 | 1.012 s | 126.6 MiB | 2.24× |
+| 6500–6600 | GoFANT | 4 | 0.678 s | 122.7 MiB | 3.34× |
+
+The benchmark ends at the raw spectrum files. GoFANT's `nulbad` port is
+pending. The reference harness separately verifies that PFANT's
+`nulbad` reads GoFANT's output and produces identical broadened spectra
+in the tested Balmer case.
+[PFANT file handoff](../reference/pfant/README.md#multiple-balmer-lines-and-legacy-spectrum-output)
+
+## End-to-end batch
+
+This benchmark runs all three stages for **each of 16 targets**. The
+batch repeats four atmosphere settings four times each. It uses the
+solar composition tables for the two warmer settings and the Arcturus
+tables for the two cooler settings. For each synthetic run configuration,
+the synthesis abundance offset equals the atmosphere's metallicity in dex.
+
+Each target starts from `grid.moo`, generates H-alpha, and synthesizes
+6400–6650 Å at 0.02 Å spacing in 25 intervals. H-alpha lies inside this
+window. The batch generates 96 files in total, including the intermediate
+atmosphere, opacity, and hydrogen profile files for every target.
+
+PFANT launches its three optimized executables for each target in
+sequence. GoFANT uses one SDK driver process, prepares the grid and
+parses the shared line catalogs once per batch, and uses the serialized
+handoffs. The parallel runs apply the worker limit to atmosphere targets
+and to synthesis intervals within each star. Each hydrogen call has one
+line to calculate. Stars are synthesized sequentially, with parallelism
+inside each star's wavelength span.
+
+Run this benchmark with the same container and grid.
+
+```sh
+sh reference/pfant/benchmark/compare.sh --batch /path/to/grid.moo
+```
+
+Medians of three complete runs. All 96 files matched byte for byte
+at every tested worker limit in every run.
+
+| Engine | Worker limit | Pipeline time | Peak RSS | Speedup versus PFANT |
+| --- | ---: | ---: | ---: | ---: |
+| PFANT | 1 | 58.93 s | 509.3 MiB | — |
+| GoFANT | 1 | 18.09 s | 151.7 MiB | 3.26× |
+| GoFANT | 4 | 6.21 s | 170.2 MiB | 9.48× |
+| GoFANT | 8 | 5.44 s | 185.4 MiB | 10.83× |
+
+With 8 workers, GoFANT reduced the elapsed time by 91%
+and peak RSS by 64% on this batch. The figures include all three
+stages and the files written between them. `nulbad` is outside the
+timed workflow.
+
+## Worker scaling
+
+Run the same harness with `--parallel` to measure one, two, four, and
+eight GoFANT workers alongside serial PFANT.
+
+```sh
+sh reference/pfant/benchmark/compare.sh --parallel /path/to/grid.moo
+```
+
+The tests use the same compiler settings and warm-run methodology as
+above. In this sweep, `GOMAXPROCS` was fixed at eight while the SDK worker
+limit varied. The SDK caps workers at the number of available jobs.
+Each worker count was checked byte for byte against PFANT before timing.
+
+- **Atmosphere batch.** Sixteen targets repeat four configurations four
+  times each. The configurations are exact solar, a 5625 K off-grid
+  model, Arcturus, and a 4700 K off-grid model. GoFANT prepares the grid
+  once per batch. PFANT runs once per target. Both write `modeles.mod`
+  and `modeles.opa` for every target in input order.
+- **Hydrogen profiles.** A single solar atmosphere with H-alpha through
+  H-epsilon in the same run. Both engines read the atmosphere and line
+  data, calculate the profiles with flux diagnostics, and write all five
+  profile files.
+- **Spectral synthesis.** The same prepared Arcturus inputs supply three
+  windows with 3, 10, and 25 intervals. The 25-interval case covers
+  6400–6650 Å in 10 Å blocks. Each run includes catalog loading and
+  writes the three flux files.
+
+### Median wall time
+
+| Workload | PFANT serial | Go 1 | Go 2 | Go 4 | Go 8 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Atmosphere, 16 targets | 1.268 s | 0.137 s | 0.092 s | 0.090 s | 0.091 s |
+| Hydrogen, 5 Balmer lines | 0.269 s | 0.034 s | 0.022 s | 0.015 s | 0.013 s |
+| Synthesis, 20 Å | 1.338 s | 0.624 s | 0.580 s | 0.554 s | 0.551 s |
+| Synthesis, 100 Å | 2.049 s | 0.925 s | 0.735 s | 0.654 s | 0.631 s |
+| Synthesis, 250 Å | 3.461 s | 1.573 s | 1.080 s | 0.841 s | 0.769 s |
+
+### Median peak RSS
+
+| Workload | PFANT serial | Go 1 | Go 2 | Go 4 | Go 8 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Atmosphere, 16 targets | 509.3 MiB | 23.7 MiB | 35.8 MiB | 47.1 MiB | 83.0 MiB |
+| Hydrogen, 5 Balmer lines | 6.0 MiB | 6.1 MiB | 6.2 MiB | 6.2 MiB | 6.2 MiB |
+| Synthesis, 20 Å | 400.4 MiB | 100.2 MiB | 99.5 MiB | 108.2 MiB | 99.3 MiB |
+| Synthesis, 100 Å | 398.5 MiB | 114.5 MiB | 123.1 MiB | 116.7 MiB | 124.8 MiB |
+| Synthesis, 250 Å | 402.5 MiB | 123.9 MiB | 130.7 MiB | 130.4 MiB | 129.2 MiB |
+
+### Speedup at the fastest measured worker limit
+
+| Workload | Worker limit | Versus Go 1 | Versus pinned PFANT |
+| --- | ---: | ---: | ---: |
+| Atmosphere, 16 targets | 4 | 1.52× | 14.04× |
+| Hydrogen, 5 Balmer lines | 8 | 2.53× | 20.16× |
+| Synthesis, 20 Å | 8 | 1.13× | 2.43× |
+| Synthesis, 100 Å | 8 | 1.47× | 3.25× |
+| Synthesis, 250 Å | 8 | 2.05× | 4.50× |
+
+For this atmosphere batch, two workers delivered most of the speedup.
+Increasing the limit from four to eight raised peak RSS from 47.1 to
+83.0 MiB for similar wall time. Hydrogen used at most five workers
+because the run had five lines. The 20 Å synthesis run used at most
+three workers. Catalog reads and output writing are included in the
+synthesis timings, so the speedup grows as the spectrum calculation
+takes a larger share of each run. These are stage benchmarks.

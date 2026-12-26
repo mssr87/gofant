@@ -3,8 +3,8 @@ A modern Go reimplementation of PFANT for efficient, parallel stellar spectral s
 
 ## Quick start
 
-GoFANT currently ships as a Go library for stellar atmosphere interpolation
-and hydrogen line profiles.
+GoFANT currently ships as a Go library for stellar atmosphere interpolation,
+hydrogen line profiles, and spectral synthesis.
 Run the tests from a local checkout with Go 1.27.5 or later.
 
 ```sh
@@ -17,8 +17,9 @@ To interpolate an atmosphere from in-memory models, import
 Follow the [runnable examples](docs/usage.md) to try it with synthetic
 models or [load a published MARCS grid](docs/usage.md#load-a-pfant-grid)
 with the `pfantio` package. You can also [calculate hydrogen line profiles](docs/usage.md#calculate-a-hydrogen-line-profile)
-and write the files that PFANT synthesis reads.
+and [stream synthesized spectra to PFANT files](docs/usage.md#stream-spectrum-files-with-bounded-parallelism).
 
 For the reference dataset and optional PFANT check, see the [MARCS grid comparison](docs/usage.md#run-the-marcs-grid-comparison).
+See [PFANT comparisons](docs/pfant-comparisons.md) for performance and output parity across the synthesis pipeline.
 The [project overview](docs/project-overview.md) tracks what is implemented
 and what comes next.

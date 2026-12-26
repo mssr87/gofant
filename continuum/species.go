@@ -10,7 +10,7 @@ import (
 	"math"
 )
 
-func speciesOpacity(theta, wavelength float64, boundHydrogen []float64, hydrogenStart int) ([6]float64, error) {
+func speciesOpacity(theta, wavelength float64, boundHydrogen []float64, hydrogenStart int, hydro2 bool) ([6]float64, error) {
 	var opacity [6]float64
 	wl := wavelength
 	hcbkt := single(0.2854306e-3) * theta * single(1e8)
@@ -31,7 +31,7 @@ func speciesOpacity(theta, wavelength float64, boundHydrogen []float64, hydrogen
 			(single(74.52)*theta-single(62.48)+single(.4679)/theta)*d) * single(1e-29)
 	}
 	if theta >= .25 {
-		opacity[2] = molecularIonOpacity(theta, wl)
+		opacity[2] = molecularIonOpacity(theta, wl, hydro2)
 	}
 	thetaCube := (theta * theta) * theta
 	ah := single(.2429272e-12) * thetaCube
@@ -88,7 +88,7 @@ func negativeHydrogenOpacity(theta, wavelength float64) float64 {
 	return bound + free
 }
 
-func molecularIonOpacity(theta, wavelength float64) float64 {
+func molecularIonOpacity(theta, wavelength float64, hydro2 bool) float64 {
 	target := 1e8 / wavelength
 	if target < single(molWavenumber[0]) || target > single(molWavenumber[len(molWavenumber)-1]) {
 		return 0
@@ -96,7 +96,7 @@ func molecularIonOpacity(theta, wavelength float64) float64 {
 	bkt := single(3.19286e-2) / theta
 	sample := func(i int) float64 {
 		x, y := single(molPotential1[i])/bkt, -single(molPotential2[i])/bkt
-		if y > -38 {
+		if !hydro2 || y > -38 {
 			return single(.00251) * single(molGradient[i]) * (math.Exp(x) - math.Exp(y))
 		}
 		if x > -38 {

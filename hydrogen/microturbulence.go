@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/mssr87/gofant/atmosphere"
+	"github.com/mssr87/gofant/internal/numerics"
 )
 
 // SampleMicroturbulence interpolates velocities in km/s at the atmosphere
@@ -43,7 +44,7 @@ func SampleMicroturbulence(model atmosphere.Model, depths, velocities []float64,
 		}
 		switch {
 		case quadratic:
-			samples[i] = quadraticSampleAt(depths, velocities, target, j)
+			samples[i] = numerics.QuadraticSampleAt(depths, velocities, target, j)
 		case target == depths[j]:
 			samples[i] = velocities[j]
 		default:

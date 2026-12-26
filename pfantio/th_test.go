@@ -3,6 +3,8 @@ package pfantio
 import (
 	"bytes"
 	"math"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mssr87/gofant/atmosphere"
@@ -29,6 +31,20 @@ func TestWriteHydrogenProfile(t *testing.T) {
 		" -0.0000E+00\n"
 	if out.String() != want {
 		t.Fatalf("Go output:\n%s\nwant:\n%s", &out, want)
+	}
+	actualWaves, actualDepth, err := ReadHydrogenProfile(strings.NewReader(want), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDepth := []float64{-0.001234, 0, 10, 1.234e100, -1.234e-101, math.Copysign(0, -1)}
+	if !slices.Equal(actualWaves, wavelengths) || !slices.Equal(actualDepth, wantDepth) || !math.Signbit(actualDepth[5]) {
+		t.Fatalf("read wavelengths %v and depths %v", actualWaves, actualDepth)
+	}
+	if _, _, err := ReadHydrogenProfile(strings.NewReader(want), 1); err == nil {
+		t.Fatal("expected a mismatched layer count error")
+	}
+	if _, _, err := ReadHydrogenProfile(strings.NewReader(want[:len(want)-5]), 2); err == nil {
+		t.Fatal("expected a truncated record error")
 	}
 }
 

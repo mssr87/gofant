@@ -8,6 +8,8 @@ package hydrogen
 import (
 	"fmt"
 	"math"
+
+	"github.com/mssr87/gofant/internal/numerics"
 )
 
 func convolveDoppler(dst, offsets []float64, stark *starkProfile, griem bool) error {
@@ -41,7 +43,7 @@ func convolveDoppler(dst, offsets []float64, stark *starkProfile, griem bool) er
 		for index <= last && logProfile[index] < at {
 			index++
 		}
-		starkWidth = quadraticSampleAt(logProfile[:], inverseAlpha[:], at, index)
+		starkWidth = numerics.QuadraticSampleAt(logProfile[:], inverseAlpha[:], at, index)
 	}
 
 	const (
@@ -67,8 +69,8 @@ func convolveDoppler(dst, offsets []float64, stark *starkProfile, griem bool) er
 			if max(left, right) > offsets[last] {
 				return fmt.Errorf("Doppler interpolation lies beyond the wavelength grid at sample %d", i)
 			}
-			leftValue := quadraticSample(offsets, stark.normalized[:], left)
-			rightValue := quadraticSample(offsets, stark.normalized[:], right)
+			leftValue := numerics.QuadraticSample(offsets, stark.normalized[:], left)
+			rightValue := numerics.QuadraticSample(offsets, stark.normalized[:], right)
 			dst[i] = (float64(leftValue*hermiteWeight) + float64(rightValue*hermiteWeight)) / sqrtPFANTPi
 		} else {
 			center := offset / stark.width

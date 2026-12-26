@@ -24,3 +24,34 @@ The [Dockerfile](Dockerfile) fetches `innewmarcs.f90` at PFANT commit `49f397fa3
 The [fixture](../../internal/numerics/testdata/pfant-numerics.json) stores each floating-point value as a 16-digit hexadecimal encoding of its IEEE 754 binary64 bits. The tests compare float results bit for bit, including signed zero. One copy case passes a NaN in the second vector so multiplying it by zero would produce a different result.
 
 The [Go tests](../../internal/numerics/pfant_reference_test.go) convert Fortran’s one-based indices to zero-based indices at comparison time. PFANT warns or rejects according to `config_allow` when the target is beyond an endpoint by **more than** `K_EQ`. Go reports either condition as `outside == true` and leaves that decision to its caller. Matching a grid point requires a distance **less than** `K_EQ`. Go’s invalid-input errors are covered by its regular unit tests.
+
+## Spectral synthesis primitives
+
+Generate or verify the synthesis fixture from the repository root.
+
+```sh
+sh reference/pfant-numerics/generate-synthesis.sh
+sh reference/pfant-numerics/generate-synthesis.sh --check
+go test ./internal/numerics
+```
+
+The synthesis image compiles the original `pfantlib.f90` and extracts
+`ftlin3h` verbatim from the pinned `pfant.f90`. The Fortran driver
+supplies the arrays and indices that `ftlin3h` normally receives from
+its enclosing routine. It calls `ftlin3`, `flin1`, `flinh`, and
+`hjenor` directly.
+
+The [fixture](../../internal/numerics/testdata/pfant-synthesis.json)
+stores six resampling, six flux, and eight Voigt cases as binary64 bit
+patterns.
+Cases cover exact knots, signed zero, nonuniform samples, zero-filled
+hydrogen wings, the original wing cutoff and sentinel indices, and all
+three flux quadratures. The tests translate the Fortran indices for
+the half-open interval used by synthesis. The Voigt cases exercise the
+Dawson expansion, continued fraction, and both quadrature branches.
+
+Go returns errors for opacity targets outside the available wavelength
+grid. In the pinned `ftlin3`, going past the upper endpoint falls through
+to an out-of-bounds lookup. The synthesis flux primitive reuses the Go
+Simpson integrator and four-point cubic interpolation, retaining PFANT's
+surface extrapolation, model-depth limits, and summation order.

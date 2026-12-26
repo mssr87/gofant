@@ -8,7 +8,8 @@ package hydrogen
 
 import (
 	"math"
-	"sort"
+
+	"github.com/mssr87/gofant/internal/numerics"
 )
 
 // PFANT computes sqrt in binary64 after evaluating acos(-1.) in binary32.
@@ -73,31 +74,10 @@ func (table *voigtTable) profile(damping, v, width float64) float64 {
 		h1 := 2 * w * (1 + float64(w*middle)) / sqrtPFANTPi
 		return damping * h1 / (sqrtPFANTPi * width)
 	case v > float64(float32(3.9)):
-		h1 := quadraticSample(table.wingX[:], table.wingY[:], v)
+		h1 := numerics.QuadraticSample(table.wingX[:], table.wingY[:], v)
 		return damping * h1 / (sqrtPFANTPi * width)
 	default:
-		h1 := quadraticSample(table.coreX[:], table.coreY[:], v)
+		h1 := numerics.QuadraticSample(table.coreX[:], table.coreY[:], v)
 		return (math.Exp(-float64(v*v)) + float64(damping*h1)) / (sqrtPFANTPi * width)
 	}
-}
-
-// quadraticSample implements ft's three-sample interpolation on an increasing
-// grid, including extrapolation from either end triplet.
-func quadraticSample(x, y []float64, at float64) float64 {
-	return quadraticSampleAt(x, y, at, sort.SearchFloat64s(x, at))
-}
-
-func quadraticSampleAt(x, y []float64, at float64, i int) float64 {
-	if i < len(x) && at == x[i] {
-		return y[i]
-	}
-	i = min(max(i, 1), len(x)-2)
-	t0, t1, t2 := at-x[i-1], at-x[i], at-x[i+1]
-	u0, u1, u2 := x[i+1]-x[i-1], x[i+1]-x[i], x[i]-x[i-1]
-	a, b, c := t0/u0, t1/u1, t2/u2
-	d, e := t0/u1, t1/u0
-	upper := float64(float64(y[i+1]*a) * b)
-	middle := float64(float64(y[i]*d) * c)
-	lower := float64(float64(y[i-1]*e) * c)
-	return upper - middle + lower
 }

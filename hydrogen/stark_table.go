@@ -5,6 +5,8 @@
 
 package hydrogen
 
+import "github.com/mssr87/gofant/internal/numerics"
+
 func sampleStarkTable(lower, upper int, screening float64) [20]float64 {
 	table := [5][20]float32{
 		{0.09671, 0.09586, 0.09454, 0.09029, 0.08330, 0.07596, 0.06854, 0.05219, 0.03848, 0.02789, 0.01944, 0.01344, 0.00967, 0.00718, 0.00544, 0.00420, 0.00267, 0.00181, 0.00131, 0.00099},
@@ -29,7 +31,7 @@ func sampleStarkTable(lower, upper int, screening float64) [20]float64 {
 		for j := range column {
 			column[j] = float64(table[j][i])
 		}
-		result[i] = quadraticSample(grid[:], column[:], screening)
+		result[i] = numerics.QuadraticSample(grid[:], column[:], screening)
 	}
 	return result
 }

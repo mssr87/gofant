@@ -10,6 +10,7 @@ import (
 	"math"
 
 	"github.com/mssr87/gofant/atmosphere"
+	"github.com/mssr87/gofant/internal/numerics"
 )
 
 // Transition describes a hydrogen line in PFANT's hmap convention.
@@ -198,7 +199,7 @@ func prepareStark(offsets []float64, transition Transition, layer atmosphere.Lay
 		if err := loadTable(adjustedScreening, offset); err != nil {
 			return starkProfile{}, err
 		}
-		value := quadraticSample(betaGrid[:], table[:], beta)
+		value := numerics.QuadraticSample(betaGrid[:], table[:], beta)
 		profile[i] = strength * ((value / fieldScale) / cab)
 	}
 

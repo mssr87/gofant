@@ -3,7 +3,8 @@ package atmosphere
 import (
 	"context"
 	"fmt"
-	"sync"
+
+	"github.com/mssr87/gofant/internal/ordered"
 )
 
 // OpacityBatchOptions controls the number of concurrent targets and their
@@ -72,58 +73,5 @@ func (g Grid) InterpolateOpacityBatch(
 	}
 
 	workers := min(max(1, options.Workers), len(targets))
-	if workers == 1 {
-		for i := range targets {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := deliver(i, run(i)); err != nil {
-				return err
-			}
-		}
-		return ctx.Err()
-	}
-
-	workerContext, stop := context.WithCancel(ctx)
-	jobs := make(chan int, workers)
-	slots := make([]chan outcome, workers)
-	for i := range slots {
-		slots[i] = make(chan outcome, 1)
-	}
-	var group sync.WaitGroup
-	for range workers {
-		group.Go(func() {
-			for i := range jobs {
-				if workerContext.Err() != nil {
-					return
-				}
-				slots[i%workers] <- run(i)
-			}
-		})
-	}
-	defer func() {
-		stop()
-		close(jobs)
-		group.Wait()
-	}()
-
-	for i := range workers {
-		jobs <- i
-	}
-	for i := range targets {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case result := <-slots[i%workers]:
-			if err := deliver(i, result); err != nil {
-				return err
-			}
-		}
-		// Reuse the slot only after delivering its prior result. A slow
-		// target or output callback cannot build an unbounded result queue.
-		if next := i + workers; next < len(targets) {
-			jobs <- next
-		}
-	}
-	return ctx.Err()
+	return ordered.Run(ctx, len(targets), workers, run, deliver)
 }

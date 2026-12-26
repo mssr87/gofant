@@ -18,9 +18,12 @@ import (
 // PFANTAbundanceDivisor is the default value of PFANT's hydro2 --zph option.
 const PFANTAbundanceDivisor = 12
 
-// IonizationTable describes the composition and ionization data used by hydro2.
+// IonizationTable describes the composition and ionization data used by PFANT.
 type IonizationTable struct {
 	HeliumPerHydrogen float64
+	// MetalsPerHydrogen is the total metal abundance in the input table.
+	// PFANT synthesis scales it by the model metallicity.
+	MetalsPerHydrogen float64
 	Metals            []Metal
 }
 
@@ -66,13 +69,34 @@ type HydrogenPopulation struct {
 // HydrogenPopulations computes the hydrogen and helium species used by both
 // line broadening and continuum opacity, in atmosphere layer order.
 func HydrogenPopulations(model atmosphere.Model, table IonizationTable, abundanceDivisor float64) ([]HydrogenPopulation, error) {
-	if len(model.Layers) == 0 || len(table.Metals) == 0 || !finite(table.HeliumPerHydrogen) ||
-		table.HeliumPerHydrogen < 0 || !finite(abundanceDivisor) || abundanceDivisor <= 0 ||
-		!finite(model.FeH) || !finite(model.AlphaFe) {
+	if !finite(abundanceDivisor) || abundanceDivisor <= 0 || !finite(model.AlphaFe) {
+		return nil, fmt.Errorf("invalid atmospheric composition or abundance divisor")
+	}
+	return hydrogenPopulations(model, table, abundanceDivisor, true)
+}
+
+// SynthesisPopulations computes the PFANT absoru_ populations for synthesis.
+// PFANT uses the atmosphere's helium abundance, the table's total metal
+// abundance scaled by FeH, and the original relative metal abundances.
+func SynthesisPopulations(model atmosphere.Model, table IonizationTable) ([]HydrogenPopulation, error) {
+	if !finite(table.MetalsPerHydrogen) || table.MetalsPerHydrogen < 0 {
+		return nil, fmt.Errorf("invalid total metal abundance in ionization table")
+	}
+	return hydrogenPopulations(model, table, 0, false)
+}
+
+func hydrogenPopulations(model atmosphere.Model, table IonizationTable, abundanceDivisor float64, hydro2 bool) ([]HydrogenPopulation, error) {
+	heliumPerHydrogen := model.HeliumAbundance
+	enhancement := 1.0
+	if hydro2 {
+		heliumPerHydrogen = table.HeliumPerHydrogen
+		enhancement = math.Pow(10, model.AlphaFe)
+	}
+	if len(model.Layers) == 0 || len(table.Metals) == 0 || !finite(heliumPerHydrogen) ||
+		heliumPerHydrogen < 0 || !finite(model.FeH) {
 		return nil, fmt.Errorf("invalid atmospheric composition or ionization table")
 	}
 
-	enhancement := math.Pow(10, model.AlphaFe)
 	weights := make([]float64, len(table.Metals))
 	sum := 0.0
 	for i, metal := range table.Metals {
@@ -85,7 +109,7 @@ func HydrogenPopulations(model atmosphere.Model, table IonizationTable, abundanc
 			}
 		}
 		weight := math.Pow(10, metal.LogAbundance)
-		if alphaElement(metal.AtomicMass) {
+		if hydro2 && alphaElement(metal.AtomicMass) {
 			weight *= enhancement
 		}
 		weights[i] = weight
@@ -95,9 +119,13 @@ func HydrogenPopulations(model atmosphere.Model, table IonizationTable, abundanc
 		return nil, fmt.Errorf("invalid total metal abundance")
 	}
 
-	metalsPerHydrogen := (sum / abundanceDivisor) * math.Pow(10, model.FeH)
-	hydrogenFraction := 1 / (1 + metalsPerHydrogen + table.HeliumPerHydrogen)
-	heliumFraction := hydrogenFraction * table.HeliumPerHydrogen
+	metalsPerHydrogen := table.MetalsPerHydrogen
+	if hydro2 {
+		metalsPerHydrogen = sum / abundanceDivisor
+	}
+	metalsPerHydrogen *= math.Pow(10, model.FeH)
+	hydrogenFraction := 1 / (1 + metalsPerHydrogen + heliumPerHydrogen)
+	heliumFraction := hydrogenFraction * heliumPerHydrogen
 	metalFraction := hydrogenFraction * metalsPerHydrogen
 
 	populations := make([]HydrogenPopulation, len(model.Layers))
@@ -107,7 +135,7 @@ func HydrogenPopulations(model atmosphere.Model, table IonizationTable, abundanc
 			return nil, fmt.Errorf("invalid temperature or electron pressure at layer %d", i)
 		}
 		populations[i], secondHeliumIonization = neutralLayer(layer, table.Metals, weights, sum,
-			hydrogenFraction, heliumFraction, metalFraction, secondHeliumIonization)
+			hydrogenFraction, heliumFraction, metalFraction, secondHeliumIonization, hydro2)
 		if !finite(populations[i].NeutralHydrogen) || populations[i].NeutralHydrogen <= 0 {
 			return nil, fmt.Errorf("invalid neutral hydrogen density at layer %d", i)
 		}
@@ -127,13 +155,17 @@ func alphaElement(mass float64) bool {
 // neutralLayer retains the accumulated second helium ionization term because
 // the pinned hydro2 routine tests the prior layer's value for its H cutoff.
 func neutralLayer(layer atmosphere.Layer, metals []Metal, weights []float64, abundanceSum,
-	hydrogenFraction, heliumFraction, metalFraction, previousHeliumIonization float64,
+	hydrogenFraction, heliumFraction, metalFraction, previousHeliumIonization float64, hydro2 bool,
 ) (population HydrogenPopulation, secondHeliumIonization float64) {
 	const ln10 = float64(float32(2.302585))
 	theta := layer.Theta
 	pressure := math.Exp(math.Log10(layer.ElectronPressure) * ln10)
 	temperatureLog := 2.5 * math.Log(float64(float32(5040.39))/theta)
 	ionizationBase := temperatureLog - float64(float32(1.098794))
+	cutoff := 100.0
+	if hydro2 {
+		cutoff = 38
+	}
 	metalCharge := 0.0
 	for i, metal := range metals {
 		relativePopulation, chargeSum, populationSum := 1.0, 0.0, 0.0
@@ -141,7 +173,7 @@ func neutralLayer(layer atmosphere.Layer, metals []Metal, weights []float64, abu
 			energy := stage.EnergyEV * ln10
 			partition := stage.LogPartitionFactor * ln10
 			exponent := float64(theta*energy) - partition - ionizationBase
-			if exponent >= 38 || relativePopulation <= 0 {
+			if exponent >= cutoff || relativePopulation <= 0 {
 				break
 			}
 			relativePopulation *= math.Exp(-exponent) / pressure
@@ -153,20 +185,20 @@ func neutralLayer(layer atmosphere.Layer, metals []Metal, weights []float64, abu
 	}
 
 	hydrogenIonization := 0.0
-	if previousHeliumIonization < 38 {
+	if !hydro2 || previousHeliumIonization < 38 {
 		hydrogenIonization = math.Exp(-(float64(float64(float32(31.30364))*theta) - ionizationBase))
 	}
 	secondHeliumExponent := float64(float64(float32(125.2675))*theta) - ionizationBase
-	if secondHeliumExponent < 38 {
+	if secondHeliumExponent < cutoff {
 		secondHeliumIonization = math.Exp(-secondHeliumExponent)
 	}
 	attachmentBase := temperatureLog + float64(float32(0.2875929))
 	negativeHydrogen := 0.0
-	if exponent := float64(float64(float32(-1.720031))*theta) + attachmentBase; exponent > -38 {
+	if exponent := float64(float64(float32(-1.720031))*theta) + attachmentBase; !hydro2 || exponent > -38 {
 		negativeHydrogen = math.Exp(exponent)
 	}
 	firstHeliumIonization := 0.0
-	if exponent := float64(float64(float32(-56.59754))*theta) + attachmentBase; exponent > -38 {
+	if exponent := float64(float64(float32(-56.59754))*theta) + attachmentBase; !hydro2 || exponent > -38 {
 		firstHeliumIonization = math.Exp(exponent)
 	}
 
