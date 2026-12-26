@@ -36,6 +36,11 @@ go.work.sum
 /grid.moo
 /absoru2.dat
 /hmap.dat
+/atoms.dat
+/molecules.dat
+/partit.dat
+/abonds.dat
+/dissoc.dat
 
 # Editor/IDE
 # .idea/
