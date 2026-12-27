@@ -1,0 +1,83 @@
+name: PFANT reference
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  reference:
+    name: Compare with pinned PFANT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.mod
+
+      - name: Download and verify the MARCS grid
+        env:
+          GRID_URL: https://data.mssr87.org/gofant/marcs/grid/barbuy-pfant/v1.0.0/grid.moo
+          GRID_SHA256: a148e149a61211f717a295cdb4f3cf6062188ddf754b7a1a6720f2eadd88385d
+        run: |
+          logs="$RUNNER_TEMP/pfant-reference"
+          grid="$RUNNER_TEMP/grid.moo"
+          mkdir -p "$logs"
+          {
+            printf 'GoFANT commit %s\nMARCS grid %s\nMARCS SHA-256 %s\n' \
+              "$GITHUB_SHA" "$GRID_URL" "$GRID_SHA256"
+            go version
+            docker version
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+              "$GRID_URL" --output "$grid"
+            printf '%s  %s\n' "$GRID_SHA256" "$grid" | sha256sum --check
+          } 2>&1 | tee "$logs/setup.log"
+
+      - name: Run the reference comparisons
+        run: |
+          logs="$RUNNER_TEMP/pfant-reference"
+          grid="$RUNNER_TEMP/grid.moo"
+          failed=0
+
+          check() {
+            local name="$1"
+            shift
+            printf '::group::%s\n' "$name"
+            if "$@" 2>&1 | tee "$logs/$name.log"; then
+              printf '::endgroup::\n'
+            else
+              printf '::endgroup::\n::error::%s failed (see %s.log)\n' "$name" "$name"
+              failed=1
+            fi
+          }
+
+          check numerics sh reference/pfant-numerics/generate.sh --check
+          check synthesis-numerics sh reference/pfant-numerics/generate-synthesis.sh --check
+          check nulbad-numerics sh reference/pfant-numerics/generate-nulbad.sh --check
+          check bundled-atmosphere sh reference/innewmarcs/check-bundled.sh
+          check marcs-atmosphere sh reference/innewmarcs/check-local.sh "$grid"
+          check hydro2 sh reference/hydro2/check-solar.sh
+          check solar-pipeline sh reference/pfant/check-handoff.sh "$grid"
+          check arcturus sh reference/pfant/check-arcturus.sh "$grid"
+          exit "$failed"
+
+      - name: Upload reference logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pfant-reference-logs
+          path: ${{ runner.temp }}/pfant-reference/*.log
+          if-no-files-found: warn

@@ -43,4 +43,5 @@ See the [pinned PFANT comparisons](docs/pfant-comparisons.md) for numerical
 validation, runtime, and peak memory by stage and for the
 [complete workflow through broadening](docs/pfant-comparisons.md#nulbad-and-the-complete-pipeline).
 The [project overview](docs/project-overview.md) tracks the implementation
-and upcoming SDK work.
+and upcoming SDK work. See the [contributor guide](CONTRIBUTING.md) for
+CI checks and instructions for reproducing the Fortran comparisons.
