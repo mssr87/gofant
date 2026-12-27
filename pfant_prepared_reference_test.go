@@ -5,6 +5,7 @@ package gofant_test
 import (
 	"bytes"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,7 +45,19 @@ func TestArcturusPreparedReference(t *testing.T) {
 			t.Fatalf("%s has %d bytes, expected %d", name, len(got), len(want))
 		}
 	}
-	options, err := gofant.ReadPFANTRunOptions(open("resume/main.dat"))
+	inputs, options, err := gofant.ReadPFANTRun(gofant.PFANTRunFiles{
+		Open: func(name string) (io.ReadCloser, error) {
+			switch name {
+			case "main.dat":
+				name = "resume/main.dat"
+			case "dissoc.dat":
+				// The pinned resume fixture uses the audit generated from
+				// abonds.dat during its automatic dissociation run.
+				return nil, fs.ErrNotExist
+			}
+			return os.Open(filepath.Join(root, name))
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,10 +73,6 @@ func TestArcturusPreparedReference(t *testing.T) {
 	if prepared.Model.FeH == *options.HydrogenMetallicityDex {
 		t.Fatal("test must use different model and main.dat metallicities")
 	}
-	ionization, err := pfantio.ReadIonizationTable(open("absoru2.dat"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	model, err := pfantio.ReadModel(open("modeles.mod"))
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +86,7 @@ func TestArcturusPreparedReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := config.HydrogenLines(entries)[0]
-	profiles, err := hydrogen.CalculateProfiles(model, ionization, []hydrogen.Transition{{
+	profiles, err := hydrogen.CalculateProfiles(model, inputs.Ionization, []hydrogen.Transition{{
 		LowerLevel: entry.LowerLevel, UpperLevel: entry.UpperLevel, CenterAngstrom: entry.CenterAngstrom,
 		ExcitationEV: entry.ExcitationEV, C1: entry.C1,
 	}}, hydrogen.ProfileOptions{MicroturbulenceKMS: options.MicroturbulenceKMS, MetallicityDex: options.HydrogenMetallicityDex})
@@ -90,23 +99,7 @@ func TestArcturusPreparedReference(t *testing.T) {
 	}
 	check("Halpha", profile.Bytes())
 
-	lines, err := pfantio.ReadLineCatalogs(open("atoms.dat"), open("molecules.dat"), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	partitions, err := pfantio.ReadAtomicPartitions(open("partit.dat"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	abundances, table, err := pfantio.ReadAbundancesAndDissociation(open("abonds.dat"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputs := gofant.Inputs{
-		Ionization: ionization, AtomicLines: lines.Atomic, AtomicPartitions: partitions, MolecularSpecies: lines.Molecular,
-	}
 	options.Prepared = prepared
-	options.Composition.AbundancesPerHydrogen, options.Composition.Dissociation = abundances, &table
 	var flux, continuum, normalized, progress bytes.Buffer
 	options.Progress = func(completed, total int) error {
 		progress.Reset()

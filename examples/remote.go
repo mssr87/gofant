@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 
 	"github.com/mssr87/gofant/httpio"
@@ -68,7 +69,11 @@ func resolve(ctx context.Context, client *http.Client, dataset string) (remoteIn
 }
 
 func (r remoteInputs) open(name string) (io.ReadCloser, error) {
-	return get(r.ctx, r.client, r.files[name].URL)
+	file, ok := r.files[name]
+	if !ok {
+		return nil, fmt.Errorf("%s: %w", name, fs.ErrNotExist)
+	}
+	return get(r.ctx, r.client, file.URL)
 }
 
 func (r remoteInputs) openGrid() (*pfantio.MOOGrid, error) {

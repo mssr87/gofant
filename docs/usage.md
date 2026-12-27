@@ -16,6 +16,26 @@ broaden it. Prepare `gofant.Inputs` once and reuse it for later targets.
 The grid, loaded tables, and line catalogs are shared read-only. Keep
 the opacity source open for the lifetime of your runs.
 
+For a typical PFANT input set, load the grid and pass a filename opener
+to `gofant.ReadPFANTRun`. The opener can use local files, an in-memory
+filesystem, or remote readers.
+
+```go
+inputs, options, err := gofant.ReadPFANTRun(gofant.PFANTRunFiles{
+	Open: openInput, Grid: grid.Grid(), LoadOpacity: grid.ReadOpacity,
+})
+if err != nil {
+	return err
+}
+result, err := inputs.Run(ctx, options)
+```
+
+Here `grid` is an open `*pfantio.MOOGrid`. The loader closes readers
+returned by `openInput`. Return an error matching `fs.ErrNotExist` for
+absent files so the loader can fall back from `mollist.dat` to
+`molecules.dat` or generate the default dissociation table. Use
+`SkipHydrogen`, `SkipAtomic`, and `SkipMolecular` to omit line sources.
+
 Set the atmosphere target, synthesis wavelength span and interval width,
 and the star's composition in `gofant.RunOptions`. The atmosphere target's
 `FeH` selects a MARCS model. `Composition.AbundanceOffsetDex` scales the
@@ -86,6 +106,9 @@ Set `options.Prepared` directly for an in-memory model. `Inputs.Grid`
 and `Inputs.LoadOpacity` are unnecessary for either prepared workflow.
 Omit the hydrogen map to generate profiles from `Inputs.HydrogenLines`.
 An empty, non-nil `PreparedAtmosphere.HydrogenProfiles` disables hydrogen.
+When loading from a nonempty hydrogen map, pass the widest wavelength
+span you intend to use. A run can use a narrower span or a different step.
+Reload the saved profiles to widen the span.
 The same inputs work with `Inputs.WritePFANTSpectrumFiles`, which uses
 the imported plot scales by default.
 
@@ -618,7 +641,14 @@ return inputs.WritePFANTSpectrumFiles(ctx, options, gofant.PFANTSpectrumOutput{
 
 The files retain the PFANT scale and interval boundaries. If broadening
 options are present, the helper uses their FWHM for the header. Call
-`synthesis.StreamSpectrumBlocks` directly for custom block processing.
+`inputs.StreamSpectrumBlocks` to handle blocks yourself. Each callback
+receives an owned raw block, its position, and the PFANT header. You
+can pass the block to a `pfantio.SpectrumFileWriter` and collect its
+samples in the same callback. To assemble the same uniform spectrum as
+`Inputs.Run`, keep the later block's value at each shared endpoint.
+Apply broadening to the assembled spectrum so the convolution spans
+interval boundaries. Use `synthesis.StreamSpectrumBlocks` if you are
+calling the synthesis stage directly.
 Zero or one worker runs serially. The worker limit covers blocks still
 being calculated and completed blocks awaiting delivery. A failed or
 canceled run can leave partial files. The caller owns the writers.

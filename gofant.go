@@ -90,12 +90,15 @@ type RunOptions struct {
 // nil HydrogenProfiles slice generates profiles from Inputs.HydrogenLines.
 // A non-nil slice uses the supplied profiles in order, including an empty
 // slice to disable hydrogen. The model and profiles must use the same layers.
+// Profiles selected by ReadPFANTPreparedAtmosphere are valid within the
+// wavelength span supplied at load time.
 type PreparedAtmosphere struct {
 	Model            atmosphere.Model
 	Opacity          atmosphere.Opacity
 	HydrogenProfiles []hydrogen.OpticalDepthProfile
 
 	hydrogenModel *atmosphere.Model
+	hydrogenSpan  *synthesis.Interval
 }
 
 // Broadening controls post-processing of the three synthesized columns.
@@ -174,6 +177,13 @@ func (inputs Inputs) prepareRun(ctx context.Context, options RunOptions) (prepar
 	}
 	if options.Workers < 0 {
 		return preparedRun{}, fmt.Errorf("worker limit must be nonnegative")
+	}
+	if prepared := options.Prepared; prepared != nil && prepared.HydrogenProfiles != nil && prepared.hydrogenSpan != nil {
+		loaded := prepared.hydrogenSpan
+		if options.Span.StartAngstrom < loaded.StartAngstrom || options.Span.EndAngstrom > loaded.EndAngstrom {
+			return preparedRun{}, fmt.Errorf("requested synthesis span [%g, %g] Å exceeds saved hydrogen profile coverage [%g, %g] Å; reload profiles for the requested span",
+				options.Span.StartAngstrom, options.Span.EndAngstrom, loaded.StartAngstrom, loaded.EndAngstrom)
+		}
 	}
 	var (
 		model     atmosphere.Model

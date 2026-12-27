@@ -5,6 +5,7 @@ package gofant
 import (
 	"fmt"
 	"io"
+	"math"
 
 	"github.com/mssr87/gofant/hydrogen"
 	"github.com/mssr87/gofant/internal/hydrogenlines"
@@ -22,7 +23,8 @@ type PFANTAtmosphereFiles struct {
 
 // ReadPFANTPreparedAtmosphere loads saved PFANT stage outputs for the span.
 // Omit HydrogenMap to generate profiles from Inputs.HydrogenLines later.
-// An empty map supplies an empty set of saved profiles.
+// An empty map supplies an empty set of saved profiles. When the map selects
+// from a catalog, subsequent synthesis must stay within the loaded span.
 func ReadPFANTPreparedAtmosphere(files PFANTAtmosphereFiles, span synthesis.Interval) (*PreparedAtmosphere, error) {
 	if files.Model == nil {
 		return nil, fmt.Errorf("a PFANT modeles.mod reader is required")
@@ -49,6 +51,12 @@ func ReadPFANTPreparedAtmosphere(files PFANTAtmosphereFiles, span synthesis.Inte
 		return nil, err
 	}
 	prepared.HydrogenProfiles = make([]hydrogen.OpticalDepthProfile, 0)
+	if len(entries) != 0 {
+		if !(span.StartAngstrom > 0 && span.EndAngstrom >= span.StartAngstrom) || math.IsInf(span.EndAngstrom, 0) {
+			return nil, fmt.Errorf("saved hydrogen profiles require a valid wavelength span")
+		}
+		prepared.hydrogenSpan = &span
+	}
 	config := pfantio.HydrogenConfig{LowerAngstrom: span.StartAngstrom, UpperAngstrom: span.EndAngstrom}
 	for _, entry := range config.HydrogenLines(entries) {
 		if files.OpenHydrogenProfile == nil {

@@ -185,6 +185,16 @@ func TestRunMatchesStageComposition(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got.Spectrum, want) {
 			t.Fatalf("saved-input run differs from standalone synthesis: %v", err)
 		}
+		narrower := resume
+		narrower.Span.StartAngstrom += 1
+		if _, err := resumeInputs.Run(t.Context(), narrower); err != nil {
+			t.Fatalf("narrowing the loaded span failed: %v", err)
+		}
+		wider := resume
+		wider.Span.EndAngstrom += 1
+		if _, err := resumeInputs.Run(t.Context(), wider); err == nil || !strings.Contains(err.Error(), "exceeds saved hydrogen profile coverage") {
+			t.Fatalf("widening the loaded span should report incomplete coverage, got %v", err)
+		}
 		resume.PFANTOutput = gofant.PFANTOutputMetadata{PlotScaleX: 5, PlotScaleY: 1}
 		var progress bytes.Buffer
 		resume.Progress = func(completed, total int) error {
@@ -195,6 +205,34 @@ func TestRunMatchesStageComposition(t *testing.T) {
 			Writers: pfantio.SpectrumFileWriters{Line: &output},
 		}); err != nil {
 			t.Fatal(err)
+		}
+		resume.Progress = nil
+		var streamed bytes.Buffer
+		var collected []float64
+		var writer *pfantio.SpectrumFileWriter
+		_, err = resumeInputs.StreamSpectrumBlocks(t.Context(), resume, func(block gofant.SpectrumBlock) error {
+			if block.Index == 0 {
+				var err error
+				writer, err = pfantio.NewSpectrumFileWriter(pfantio.SpectrumFileWriters{Line: &streamed}, block.Header, block.Count)
+				if err != nil {
+					return err
+				}
+			}
+			flux := block.Spectrum.Flux
+			if block.Index+1 < block.Count {
+				flux = flux[:len(flux)-1]
+			}
+			collected = append(collected, flux...)
+			return writer.WriteBlock(pfantio.SpectrumBlock(block.Spectrum))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Finish(); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(output.Bytes(), streamed.Bytes()) || !slices.Equal(collected, got.Spectrum.Flux) {
+			t.Fatal("one-pass streaming did not reproduce the legacy file and in-memory flux")
 		}
 		if want := "   0/   4\n   1/   4\n   2/   4\n   3/   4\n   4/   4\n"; progress.String() != want {
 			t.Errorf("unexpected progress snapshots: %q", progress.String())
