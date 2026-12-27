@@ -14,11 +14,12 @@ import (
 )
 
 const (
-	mooLayers     = 56
-	mooWaves      = 1071
-	mooHeaderSize = 8
-	mooLayerWaves = mooLayers * mooWaves
-	mooRecordSize = modRecordSize + mooHeaderSize + 4*(mooLayers+mooWaves+2*mooLayerWaves+92)
+	mooLayers            = 56
+	mooWaves             = 1071
+	mooHeaderSize        = 8
+	mooLayerWaves        = mooLayers * mooWaves
+	mooOpacityRecordSize = mooHeaderSize + 4*(mooLayers+mooWaves+2*mooLayerWaves+92)
+	mooRecordSize        = modRecordSize + mooOpacityRecordSize
 )
 
 // MOOGrid pairs a prepared PFANT atmosphere grid with its source of
@@ -100,16 +101,28 @@ func (g *MOOGrid) Grid() atmosphere.Grid {
 // used as the loader for [atmosphere.Grid.InterpolateWithOpacity] or
 // [atmosphere.Grid.InterpolateOpacityBatch].
 func (g *MOOGrid) ReadOpacity(index int) (atmosphere.Opacity, error) {
+	data, err := g.readOpacityRecord(index)
+	if err != nil {
+		return atmosphere.Opacity{}, err
+	}
+	return decodeMOOOpacity(data), nil
+}
+
+func (g *MOOGrid) readOpacityRecord(index int) ([]byte, error) {
 	if g.r == nil {
-		return atmosphere.Opacity{}, fmt.Errorf("PFANT .moo grid is not initialized")
+		return nil, fmt.Errorf("PFANT .moo grid is not initialized")
 	}
 	if index < 0 || index >= g.count {
-		return atmosphere.Opacity{}, fmt.Errorf(".moo model index %d outside [0, %d)", index, g.count)
+		return nil, fmt.Errorf(".moo model index %d outside [0, %d)", index, g.count)
 	}
-	data := make([]byte, mooRecordSize-modRecordSize)
+	data := make([]byte, mooOpacityRecordSize)
 	if _, err := io.ReadFull(io.NewSectionReader(g.r, int64(index)*mooRecordSize+modRecordSize, int64(len(data))), data); err != nil {
-		return atmosphere.Opacity{}, fmt.Errorf("read .moo opacity %d: %w", index, err)
+		return nil, fmt.Errorf("read .moo opacity %d: %w", index, err)
 	}
+	return data, nil
+}
+
+func decodeMOOOpacity(data []byte) atmosphere.Opacity {
 	result := atmosphere.Opacity{
 		StandardWavelengthAngstrom: modFloat(data),
 		StandardOpacity:            make([]float64, mooLayers),
@@ -124,5 +137,5 @@ func (g *MOOGrid) ReadOpacity(index int) (atmosphere.Opacity, error) {
 			offset += 4
 		}
 	}
-	return result, nil
+	return result
 }

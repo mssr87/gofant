@@ -354,6 +354,16 @@ version. If it is hosted, check the status of its GET response and close
 the body after opening the grid. The indexed path uses the initial probe
 and the index to prepare the grid. Subsequent range requests fetch
 selected opacity tables. Reuse the open grid for later targets.
+
+For remote batches where targets share grid models, create an optional
+loader with `loadOpacity := moo.CachedOpacityLoader(16 << 20)`. Use the
+same loader for each interpolation or set `gofant.PFANTRunFiles.LoadOpacity`
+to it. The budget is in bytes and limits retained encoded records.
+Concurrent requests for the same model share one fetch, and each
+result owns its decoded slices. Keep the loader with the open grid
+version for as long as you want to reuse the records.
+[Remote opacity cache benchmark](pfant-comparisons.md#remote-opacity-cache)
+
 For sequential inputs such as the line catalogs, pass a normal HTTP GET
 response body directly to the parser.
 [Generate a header index](../reference/innewmarcs/README.md#generate-a-remote-grid-header-index)

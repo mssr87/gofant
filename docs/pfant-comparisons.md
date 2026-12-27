@@ -524,3 +524,40 @@ export GOFANT_REMOTE_MOO_INDEX_URL=https://data.mssr87.org/gofant/marcs/grid/bar
 
 [Dataset manifest](https://data.mssr87.org/gofant/manifest.json)
 [Generate a companion index](../reference/innewmarcs/README.md#generate-a-remote-grid-header-index)
+
+### Remote opacity cache
+
+`MOOGrid.CachedOpacityLoader` reuses encoded opacity records from the
+same grid version. It evicts the least recently used records within the
+configured byte budget and shares concurrent reads of the same record.
+Each lookup decodes its own result so the caller owns its slices.
+
+The benchmark uses the hosted MARCS grid and header index with the same
+16 targets, four workers, spectral inputs, and sampling as the
+[in-memory SDK batch](#in-memory-sdk-batch-scheduling). Each measurement
+begins with an empty opacity cache and includes interpolation through
+broadened spectra. The clock starts after opening the grid and reading
+the local catalogs. Peak RSS covers the whole process on an Apple M2.
+Times and peak RSS are medians of three runs per configuration.
+
+| Wavelength span | Uncached wall time | Cached wall time | Speedup | Uncached peak RSS | Cached peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 Å | 14.91 s | 4.14 s | 3.60× | 191 MiB | 216 MiB |
+| 250 Å | 21.84 s | 7.54 s | 2.90× | 192 MiB | 245 MiB |
+
+A 16 MiB budget retained 25 records totaling 11.56 MiB. It reduced
+requests from 100 to 25 and the HTTP response bodies from 46.22 to
+11.56 MiB per batch. The full-precision wavelength and flux checksums
+matched between both configurations for each window. Running the four
+distinct targets once sent 25 requests in both configurations. In one
+20 Å batch with a 4 MiB budget, eviction left 99 requests. The cache
+budget covers retained records and peak RSS includes the whole pipeline.
+
+Use the local Arcturus inputs from the batch benchmark and set
+`GOFANT_REMOTE_MOO_URL` and `GOFANT_REMOTE_MOO_INDEX_URL` to the versioned
+grid and companion index URLs in the dataset manifest.
+
+```sh
+GOFANT_PFANT_INPUT_DIR=/path/to/arcturus-inputs GOMAXPROCS=4 \
+  go test . -run '^$' -bench '^BenchmarkRunRemoteOpacityBatch$' -benchtime 1x -count 3
+```
