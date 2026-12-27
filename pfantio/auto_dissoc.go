@@ -12,11 +12,11 @@ import (
 	"github.com/mssr87/gofant/equilibrium"
 )
 
-// The template comes from the pinned PFANT auto_dissoc buffer, with zeros
-// in the abundance column and without the original trailing padding.
+// The built-in template comes from the pinned PFANT auto_dissoc buffer, with
+// zeros in the abundance column and without the original trailing padding.
 // https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L3996-L4102
 //
-//go:embed auto_dissoc.dat
+//go:embed templates/dissociation.txt
 var autoDissociationTemplate string
 
 // ReadAbundancesAndDissociation reads unshifted atomic abundances from
