@@ -28,9 +28,30 @@ type HydrogenConfig struct {
 	UpperAngstrom         float64
 }
 
+// MainConfig contains the main.dat settings supported by the in-memory pipeline.
+type MainConfig struct {
+	HydrogenConfig
+	StepAngstrom          float64
+	IntervalWidthAngstrom float64
+	AbundanceOffsetDex    float64
+	FWHMAngstrom          float64
+}
+
+// ReadMainConfig reads the stellar, synthesis, and broadening settings
+// from PFANT's main.dat. Like PFANT, it rounds the lower wavelength down,
+// the upper wavelength up, and the interval width down to whole angstroms.
+func ReadMainConfig(r io.Reader) (MainConfig, error) {
+	return readMainConfig(r, true)
+}
+
 // ReadHydrogenConfig reads the part of main.dat used by hydro2. A uniform
 // velocity has one value and no depth coordinates.
 func ReadHydrogenConfig(r io.Reader) (HydrogenConfig, error) {
+	config, err := readMainConfig(r, false)
+	return config.HydrogenConfig, err
+}
+
+func readMainConfig(r io.Reader, full bool) (MainConfig, error) {
 	scanner := bufio.NewScanner(r)
 	line := 0
 	read := func(minimum int) ([]string, error) {
@@ -69,69 +90,100 @@ func ReadHydrogenConfig(r io.Reader) (HydrogenConfig, error) {
 		return values, nil
 	}
 
-	for range 2 {
-		if _, err := read(0); err != nil {
-			return HydrogenConfig{}, err
+	if _, err := read(0); err != nil { // Title
+		return MainConfig{}, err
+	}
+	sampling, err := read(0)
+	if err != nil {
+		return MainConfig{}, err
+	}
+	config := MainConfig{}
+	if full {
+		if len(sampling) < 5 {
+			return MainConfig{}, fmt.Errorf("main.dat record %d: expected at least 5 fields", line)
+		}
+		config.StepAngstrom, err = legacyFloat(sampling[1])
+		if err != nil || config.StepAngstrom <= 0 {
+			return MainConfig{}, fmt.Errorf("main.dat record %d: invalid synthesis step %q", line, sampling[1])
+		}
+		config.FWHMAngstrom, err = legacyFloat(sampling[4])
+		if err != nil || config.FWHMAngstrom < 0 {
+			return MainConfig{}, fmt.Errorf("main.dat record %d: invalid broadening FWHM %q", line, sampling[4])
 		}
 	}
 	velocity, err := readFloats(1)
 	if err != nil {
-		return HydrogenConfig{}, err
+		return MainConfig{}, err
 	}
-	config := HydrogenConfig{MicroturbulenceKMS: velocity}
+	config.MicroturbulenceKMS = velocity
 	if velocity[0] > 900 {
 		fields, err := read(1)
 		if err != nil {
-			return HydrogenConfig{}, err
+			return MainConfig{}, err
 		}
 		count, err := strconv.Atoi(fields[0])
 		if err != nil || count < 1 || count > modMaxLayers {
-			return HydrogenConfig{}, fmt.Errorf("main.dat record %d: invalid microturbulence sample count", line)
+			return MainConfig{}, fmt.Errorf("main.dat record %d: invalid microturbulence sample count", line)
 		}
 		config.MicroturbulenceLogTau, err = readFloats(count)
 		if err != nil {
-			return HydrogenConfig{}, err
+			return MainConfig{}, err
 		}
 		if count == 1 {
 			config.MicroturbulenceLogTau = nil
 		}
 		config.MicroturbulenceKMS, err = readFloats(count)
 		if err != nil {
-			return HydrogenConfig{}, err
+			return MainConfig{}, err
 		}
 	}
 	stellar, err := readFloats(5)
 	if err != nil {
-		return HydrogenConfig{}, err
+		return MainConfig{}, err
 	}
 	config.Parameters = atmosphere.Parameters{TemperatureK: stellar[0], LogGravityCGS: stellar[1], FeH: stellar[2]}
 	disk, err := read(2)
 	if err != nil {
-		return HydrogenConfig{}, err
+		return MainConfig{}, err
 	}
 	switch strings.ToUpper(strings.Trim(disk[0], ".")) {
 	case "T", "TRUE":
 		config.UseDiskPosition = true
 	case "F", "FALSE":
 	default:
-		return HydrogenConfig{}, fmt.Errorf("main.dat record %d: invalid disk-position flag %q", line, disk[0])
+		return MainConfig{}, fmt.Errorf("main.dat record %d: invalid disk-position flag %q", line, disk[0])
 	}
 	config.Mu, err = legacyFloat(disk[1])
 	if err != nil {
-		return HydrogenConfig{}, fmt.Errorf("main.dat record %d: %w", line, err)
+		return MainConfig{}, fmt.Errorf("main.dat record %d: %w", line, err)
 	}
-	for range 3 {
+	if full {
+		offset, err := readFloats(1)
+		if err != nil {
+			return MainConfig{}, err
+		}
+		config.AbundanceOffsetDex = offset[0]
+	} else if _, err := read(0); err != nil {
+		return MainConfig{}, err
+	}
+	for range 2 { // Obsolete abundance corrections and output filename prefix.
 		if _, err := read(0); err != nil {
-			return HydrogenConfig{}, err
+			return MainConfig{}, err
 		}
 	}
 	interval, err := readFloats(3)
 	if err != nil {
-		return HydrogenConfig{}, err
+		return MainConfig{}, err
 	}
 	config.LowerAngstrom, config.UpperAngstrom = math.Floor(interval[0]), math.Ceil(interval[1])
 	if config.LowerAngstrom >= config.UpperAngstrom {
-		return HydrogenConfig{}, fmt.Errorf("main.dat: invalid wavelength interval")
+		return MainConfig{}, fmt.Errorf("main.dat: invalid wavelength interval")
+	}
+	if full {
+		config.IntervalWidthAngstrom = math.Floor(interval[2])
+		if config.IntervalWidthAngstrom <= 0 {
+			return MainConfig{}, fmt.Errorf("main.dat: invalid interval width %g Å", interval[2])
+		}
 	}
 	return config, nil
 }

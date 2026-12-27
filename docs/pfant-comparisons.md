@@ -275,7 +275,15 @@ overlaps the stock wavelength window. After resampling to 0.02 Å with a
 values in each of the three broadened files matched exactly. The data
 rows use different decimal formatting. The runnable SDK example uses
 full-precision in-memory handoffs.
-[Pinned Mu Leo inputs](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/mu-leo) · [Runnable example](../examples/mu-leo/main.go)
+[Pinned Mu Leo inputs](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/mu-leo) · [Runnable example](usage.md#run-the-full-pipeline)
+
+To isolate the per-angstrom conversion, both implementations started
+from the same two legacy absolute flux files. GoFANT removed the file
+scale before passing the values to the unscaled processing API. With
+the same resampling and broadening settings, all 2,480 wavelengths
+matched exactly against `nulbad --flam T`. The largest relative flux
+differences were 5.03 × 10⁻¹⁶ for the line spectrum and 3.25 × 10⁻¹⁶
+for the continuum.
 
 ### In-memory processing
 

@@ -25,43 +25,53 @@ applies the requested offset once. Omit a line catalog for a run without
 that absorption source. Workers default to one and bound concurrency
 within a run.
 
+For an existing PFANT run, pass an `io.Reader` for `main.dat` to
+`gofant.ReadPFANTRunOptions`. It reads the stellar parameters, wavelength
+sampling, microturbulence, flux geometry, abundance offset, and
+Gaussian width. It follows PFANT's wavelength rounding. Supply your
+prepared datasets as usual, set the composition tables on the returned
+options, and pass those options to `Inputs.Run`. A positive Gaussian
+width enables broadening at the original spacing. To resample as well,
+set `options.Broadening.StepAngstrom`. When the file specifies zero width,
+set `options.Broadening` explicitly to request resampling.
+
 The result contains a raw spectrum and, when requested, a broadened
-spectrum. Each of the three columns is broadened independently. Absolute
-values use the synthesis units of unscaled cgs flux or intensity per hertz.
-The in-memory handoffs retain full precision. For comparisons that depend
-on PFANT file rounding, use the legacy adapters and the reference harness.
+spectrum. By default both use unscaled cgs flux or intensity per hertz.
+Set `options.Broadening.FluxPerAngstrom` to convert the processed flux and
+continuum to per angstrom. The pipeline resamples, converts, then
+convolves. The raw spectrum retains its per-hertz units, and normalized
+flux remains dimensionless. `result.Broadened.FluxPerAngstrom` reports
+the output units. The in-memory handoffs retain full precision. For
+comparisons that depend on PFANT file rounding, use the legacy adapters
+and the reference harness.
 
 From the repository root, run any of PFANT's six bundled stellar setups.
 The examples stream their inputs over HTTPS without writing dataset files
 locally. The [dataset manifest](https://data.mssr87.org/gofant/manifest.json)
-pins the shared inputs and composition tables for each example. The
-examples open the hosted MARCS grid by HTTP range using its header index.
+pins `main.dat`, the shared inputs, and the composition tables for each
+example. The examples open the hosted MARCS grid by HTTP range using its
+header index.
 
 | Setup | Command |
 | --- | --- |
-| Arcturus, including H-alpha | `go run ./examples/arcturus` |
-| Mu Leo | `go run ./examples/mu-leo` |
-| Sun, Asplund 2009 | `go run ./examples/sun-asplund-2009` |
-| Sun, Asplund 2009 with Grevesse carbon and Stephen oxygen | `go run ./examples/sun-asplund-2009-c-grevesse-o-stephen` |
-| Sun, Grevesse 1996 | `go run ./examples/sun-grevesse-1996` |
-| Sun, Grevesse 2015 | `go run ./examples/sun-grevesse-2015` |
+| Arcturus, including H-alpha | `go run ./examples arcturus` |
+| Mu Leo | `go run ./examples mu-leo` |
+| Sun, Asplund 2009 | `go run ./examples sun-asplund-2009` |
+| Sun, Asplund 2009 with Grevesse carbon and Stephen oxygen | `go run ./examples sun-asplund-2009-c-grevesse-o-stephen` |
+| Sun, Grevesse 1996 | `go run ./examples sun-grevesse-1996` |
+| Sun, Grevesse 2015 | `go run ./examples sun-grevesse-2015` |
 
 Mu Leo's stock metallicity is above the hosted grid's upper endpoint. The
 example allows the endpoint for the atmosphere and uses the stock abundance
 offset for synthesis, as with PFANT `innewmarcs --allow T`.
 [Mu Leo reference comparison](pfant-comparisons.md#mu-leo)
 
-To run offline, pass a directory with these files.
+All six examples resample to twice the original spacing. The Arcturus
+example also widens the stock span to 6400–6650 Å to include H-alpha and
+sets the Gaussian width to 0.3 Å.
 
-- Shared files `grid.moo`, `absoru2.dat`, `hmap.dat`, `atoms.dat`,
-  `partit.dat`, and `molecules.dat`.
-- `abonds.dat` and `dissoc.dat` from the selected stellar setup.
-
-The examples supply run parameters directly in Go.
-
-```sh
-go run ./examples/arcturus /path/to/arcturus-inputs
-```
+For local inputs in your own Go program, pass open files to the same SDK
+readers. See [Load a PFANT grid](#load-a-pfant-grid) for the local grid setup.
 
 ## Interpolate a model
 
@@ -466,38 +476,26 @@ PFANT's 10⁵ scale to the two absolute flux columns. The original
 
 ### Stream spectrum files with bounded parallelism
 
-Use `synthesis.StreamSpectrumBlocks` to write each interval as it
-becomes available. The callback receives blocks in wavelength order
-with the total block count required by the PFANT headers. Keep parsed
-atomic and molecular catalogs read-only to reuse them across runs.
+Use `inputs.WritePFANTSpectrumFiles` with your prepared `gofant.Inputs`
+and `gofant.RunOptions`. It builds the header from the run and the
+interpolated atmosphere, and writes the raw synthesis intervals in order.
+Supply any plot scales and the writers for the columns you want.
 
 ```go
-var writer *pfantio.SpectrumFileWriter
-err := synthesis.StreamSpectrumBlocks(ctx, model, opacity, table, span, width, options,
-	synthesis.BlockOptions{Workers: 4},
-	func(index, count int, block synthesis.Spectrum) error {
-		if index == 0 {
-			var err error
-			writer, err = pfantio.NewSpectrumFileWriter(
-				pfantio.SpectrumFileWriters{Line: spec, Continuum: cont, Normalized: norm},
-				header, count,
-			)
-			if err != nil {
-				return err
-			}
-		}
-		return writer.WriteBlock(pfantio.SpectrumBlock(block))
-	})
-if err != nil {
-	return err
-}
-return writer.Finish()
+options.Workers = 4
+return inputs.WritePFANTSpectrumFiles(ctx, options, gofant.PFANTSpectrumOutput{
+	Writers: pfantio.SpectrumFileWriters{Line: spec, Continuum: cont, Normalized: norm},
+	PlotScaleX: 5,
+	PlotScaleY: 1,
+})
 ```
 
+The files retain the PFANT scale and interval boundaries. If broadening
+options are present, the helper uses their FWHM for the header. Call
+`synthesis.StreamSpectrumBlocks` directly for custom block processing.
 Zero or one worker runs serially. The worker limit covers blocks still
-being calculated and completed blocks awaiting delivery. Scratch memory
-grows with the number of intervals in flight. A failed or canceled run
-can leave partial output files. The caller owns the underlying writers.
+being calculated and completed blocks awaiting delivery. A failed or
+canceled run can leave partial files. The caller owns the writers.
 
 ## Broaden and resample a PFANT spectrum
 

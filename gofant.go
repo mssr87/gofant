@@ -70,15 +70,20 @@ type Broadening struct {
 	StepAngstrom float64
 	// FWHMAngstrom is the Gaussian full width at half maximum. Zero skips convolution.
 	FWHMAngstrom float64
+	// FluxPerAngstrom converts the absolute columns after resampling and
+	// before convolution. Normalized flux remains dimensionless.
+	FluxPerAngstrom bool
 }
 
 // BroadenedSpectrum holds the three independently processed columns on one
-// wavelength grid. Absolute values retain the synthesis units.
+// wavelength grid. The absolute columns are unscaled cgs values per hertz,
+// or per angstrom when FluxPerAngstrom is true.
 type BroadenedSpectrum struct {
 	WavelengthsAngstrom []float64
 	Flux                []float64
 	Continuum           []float64
 	Normalized          []float64
+	FluxPerAngstrom     bool
 }
 
 // Result contains the atmosphere selection and synthesized spectra.
@@ -98,14 +103,44 @@ type Result struct {
 // synthesis. An opacity read, hydrogen calculation, or post-processing
 // operation already in progress may finish before Run returns.
 func (inputs Inputs) Run(ctx context.Context, options RunOptions) (Result, error) {
+	prepared, err := inputs.prepareRun(ctx, options)
+	if err != nil {
+		return Result{}, err
+	}
+	raw, err := synthesis.CalculateSpectrumRangeContext(ctx, prepared.model, prepared.opacity, inputs.Ionization,
+		options.Span, options.IntervalWidthAngstrom, prepared.synthesis, synthesis.BlockOptions{Workers: options.Workers})
+	if err != nil {
+		return Result{}, fmt.Errorf("synthesize spectrum: %w", err)
+	}
+	result := Result{Selection: prepared.selection, Spectrum: raw}
+	if options.Broadening != nil {
+		result.Broadened, err = broaden(ctx, raw, options.Span, *options.Broadening, options.Workers)
+		if err != nil {
+			return Result{}, fmt.Errorf("broaden spectrum: %w", err)
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+	return result, nil
+}
+
+type preparedRun struct {
+	model     atmosphere.Model
+	opacity   atmosphere.Opacity
+	selection atmosphere.Selection
+	synthesis synthesis.SpectrumOptions
+}
+
+func (inputs Inputs) prepareRun(ctx context.Context, options RunOptions) (preparedRun, error) {
+	if err := ctx.Err(); err != nil {
+		return preparedRun{}, err
+	}
 	if options.Workers < 0 {
-		return Result{}, fmt.Errorf("worker limit must be nonnegative")
+		return preparedRun{}, fmt.Errorf("worker limit must be nonnegative")
 	}
 	if inputs.LoadOpacity == nil {
-		return Result{}, fmt.Errorf("opacity loader is required")
+		return preparedRun{}, fmt.Errorf("opacity loader is required")
 	}
 
 	model, opacity, selection, err := inputs.Grid.InterpolateWithOpacity(options.Target, options.Atmosphere,
@@ -116,22 +151,22 @@ func (inputs Inputs) Run(ctx context.Context, options RunOptions) (Result, error
 			return inputs.LoadOpacity(index)
 		})
 	if err != nil {
-		return Result{}, fmt.Errorf("interpolate atmosphere: %w", err)
+		return preparedRun{}, fmt.Errorf("interpolate atmosphere: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return Result{}, err
+		return preparedRun{}, err
 	}
 
 	velocities := options.MicroturbulenceKMS
 	if len(options.MicroturbulenceLogTau) != 0 {
 		velocities, err = hydrogen.SampleMicroturbulence(model, options.MicroturbulenceLogTau, velocities, false)
 		if err != nil {
-			return Result{}, fmt.Errorf("sample microturbulence: %w", err)
+			return preparedRun{}, fmt.Errorf("sample microturbulence: %w", err)
 		}
 	}
 	synthesisOptions, err := inputs.synthesisOptions(options, velocities)
 	if err != nil {
-		return Result{}, err
+		return preparedRun{}, err
 	}
 
 	var transitions []hydrogen.Transition
@@ -143,25 +178,9 @@ func (inputs Inputs) Run(ctx context.Context, options RunOptions) (Result, error
 	synthesisOptions.HydrogenProfiles, err = hydrogen.CalculateProfiles(model, inputs.Ionization, transitions,
 		hydrogen.ProfileOptions{MicroturbulenceKMS: velocities, Workers: options.Workers, Broadening: options.HydrogenBroadening})
 	if err != nil {
-		return Result{}, fmt.Errorf("calculate hydrogen profiles: %w", err)
+		return preparedRun{}, fmt.Errorf("calculate hydrogen profiles: %w", err)
 	}
-
-	raw, err := synthesis.CalculateSpectrumRangeContext(ctx, model, opacity, inputs.Ionization,
-		options.Span, options.IntervalWidthAngstrom, synthesisOptions, synthesis.BlockOptions{Workers: options.Workers})
-	if err != nil {
-		return Result{}, fmt.Errorf("synthesize spectrum: %w", err)
-	}
-	result := Result{Selection: selection, Spectrum: raw}
-	if options.Broadening != nil {
-		result.Broadened, err = broaden(ctx, raw, options.Span, *options.Broadening, options.Workers)
-		if err != nil {
-			return Result{}, fmt.Errorf("broaden spectrum: %w", err)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
-	return result, nil
+	return preparedRun{model: model, opacity: opacity, selection: selection, synthesis: synthesisOptions}, nil
 }
 
 func (inputs Inputs) synthesisOptions(options RunOptions, velocities []float64) (synthesis.SpectrumOptions, error) {
@@ -191,15 +210,16 @@ func (inputs Inputs) synthesisOptions(options RunOptions, velocities []float64) 
 }
 
 func broaden(ctx context.Context, raw synthesis.Spectrum, span synthesis.Interval, options Broadening, workers int) (*BroadenedSpectrum, error) {
-	var result BroadenedSpectrum
+	result := BroadenedSpectrum{FluxPerAngstrom: options.FluxPerAngstrom}
 	columns := []struct {
-		name   string
-		values []float64
-		output *[]float64
+		name        string
+		values      []float64
+		output      *[]float64
+		convertFlux bool
 	}{
-		{"flux", raw.Flux, &result.Flux},
-		{"continuum", raw.Continuum, &result.Continuum},
-		{"normalized flux", raw.Normalized, &result.Normalized},
+		{"flux", raw.Flux, &result.Flux, options.FluxPerAngstrom},
+		{"continuum", raw.Continuum, &result.Continuum, options.FluxPerAngstrom},
+		{"normalized flux", raw.Normalized, &result.Normalized, false},
 	}
 	for _, column := range columns {
 		if err := ctx.Err(); err != nil {
@@ -207,7 +227,10 @@ func broaden(ctx context.Context, raw synthesis.Spectrum, span synthesis.Interva
 		}
 		processed, err := spectrum.Process(spectrum.Uniform{
 			StartAngstrom: span.StartAngstrom, StepAngstrom: span.StepAngstrom, Values: column.values,
-		}, spectrum.Options{StepAngstrom: options.StepAngstrom, FWHMAngstrom: options.FWHMAngstrom, Workers: workers})
+		}, spectrum.Options{
+			StepAngstrom: options.StepAngstrom, FWHMAngstrom: options.FWHMAngstrom, Workers: workers,
+			ConvertFNuToFLambda: column.convertFlux,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", column.name, err)
 		}

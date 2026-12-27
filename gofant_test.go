@@ -3,6 +3,7 @@
 package gofant_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -15,13 +16,14 @@ import (
 	"github.com/mssr87/gofant/atomic"
 	"github.com/mssr87/gofant/equilibrium"
 	"github.com/mssr87/gofant/hydrogen"
+	"github.com/mssr87/gofant/pfantio"
 	"github.com/mssr87/gofant/spectrum"
 	"github.com/mssr87/gofant/synthesis"
 )
 
 func TestRunMatchesStageComposition(t *testing.T) {
 	target := atmosphere.Parameters{TemperatureK: 4275, LogGravityCGS: 1.55, FeH: -.54}
-	model := atmosphere.Model{Parameters: target, HeliumAbundance: .085, Layers: make([]atmosphere.Layer, 5)}
+	model := atmosphere.Model{Parameters: target, Title: "Test model", HeliumAbundance: .085, Layers: make([]atmosphere.Layer, 5)}
 	opacity := atmosphere.Opacity{
 		StandardWavelengthAngstrom: 5000,
 		WavelengthsAngstrom:        []float64{6500, 6600},
@@ -93,15 +95,15 @@ func TestRunMatchesStageComposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := synthesis.CalculateSpectrumRange(model, opacity, inputs.Ionization, options.Span, options.IntervalWidthAngstrom,
-		synthesis.SpectrumOptions{
-			HydrogenProfiles: profiles,
-			Atomic: &synthesis.AtomicOptions{
-				Transitions: inputs.AtomicLines, Partitions: inputs.AtomicPartitions,
-				AbundancesPerHydrogen: map[string]float64{"FE": 1e-6 * math.Pow(10, .3)},
-				MicroturbulenceKMS:    options.MicroturbulenceKMS,
-			},
-		})
+	stageOptions := synthesis.SpectrumOptions{
+		HydrogenProfiles: profiles,
+		Atomic: &synthesis.AtomicOptions{
+			Transitions: inputs.AtomicLines, Partitions: inputs.AtomicPartitions,
+			AbundancesPerHydrogen: map[string]float64{"FE": 1e-6 * math.Pow(10, .3)},
+			MicroturbulenceKMS:    options.MicroturbulenceKMS,
+		},
+	}
+	want, err := synthesis.CalculateSpectrumRange(model, opacity, inputs.Ionization, options.Span, options.IntervalWidthAngstrom, stageOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +142,75 @@ func TestRunMatchesStageComposition(t *testing.T) {
 	if options.Composition.AbundancesPerHydrogen["FE"] != 1e-6 {
 		t.Fatal("run modified the input abundances")
 	}
+
+	options.Broadening.FluxPerAngstrom = true
+	t.Run("per angstrom", func(t *testing.T) {
+		converted, err := inputs.Run(t.Context(), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(converted.Spectrum, got.Spectrum) || !converted.Broadened.FluxPerAngstrom ||
+			!slices.Equal(converted.Broadened.Normalized, got.Broadened.Normalized) {
+			t.Fatal("conversion changed the raw or normalized spectrum, or omitted units")
+		}
+		for _, column := range []struct {
+			raw, broadened []float64
+		}{
+			{want.Flux, converted.Broadened.Flux},
+			{want.Continuum, converted.Broadened.Continuum},
+		} {
+			scaled := make([]float64, len(column.raw))
+			for i, value := range column.raw {
+				scaled[i] = value * 1e5
+			}
+			reference, err := spectrum.Process(spectrum.Uniform{
+				StartAngstrom: options.Span.StartAngstrom, StepAngstrom: options.Span.StepAngstrom, Values: scaled,
+			}, spectrum.Options{StepAngstrom: .25, FWHMAngstrom: .5, ConvertScaledFNuToFLambda: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(converted.Broadened.WavelengthsAngstrom, reference.WavelengthsAngstrom) {
+				t.Fatal("conversion changed the processed wavelength grid")
+			}
+			for i, value := range column.broadened {
+				if relative := math.Abs(value/reference.Values[i] - 1); math.IsNaN(relative) || relative > 3e-15 {
+					t.Fatalf("sample %d = %.17g, want %.17g", i, value, reference.Values[i])
+				}
+			}
+		}
+	})
+
+	t.Run("stream legacy files", func(t *testing.T) {
+		blocks, err := synthesis.CalculateSpectrumBlocks(model, opacity, inputs.Ionization, options.Span, options.IntervalWidthAngstrom, stageOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy := make([]pfantio.SpectrumBlock, len(blocks))
+		for i, block := range blocks {
+			legacy[i] = pfantio.SpectrumBlock(block)
+		}
+		header := pfantio.SpectrumFileHeader{
+			Title: model.Title, TemperatureK: 4275, LogGravityCGS: 1.55, AbundanceOffsetDex: .3, HeliumAbundance: .085,
+			StartAngstrom: 6556, EndAngstrom: 6572, StepAngstrom: .125, FWHMAngstrom: .5, PlotScaleX: 5, PlotScaleY: 1,
+		}
+		var expected, streamed [3]bytes.Buffer
+		if err := pfantio.WriteSpectrumFiles(pfantio.SpectrumFileWriters{
+			Line: &expected[0], Continuum: &expected[1], Normalized: &expected[2],
+		}, header, legacy); err != nil {
+			t.Fatal(err)
+		}
+		if err := inputs.WritePFANTSpectrumFiles(t.Context(), options, gofant.PFANTSpectrumOutput{
+			Writers:    pfantio.SpectrumFileWriters{Line: &streamed[0], Continuum: &streamed[1], Normalized: &streamed[2]},
+			PlotScaleX: 5, PlotScaleY: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for i := range streamed {
+			if !bytes.Equal(streamed[i].Bytes(), expected[i].Bytes()) {
+				t.Errorf("streamed spectrum column %d differs from the buffered writer", i)
+			}
+		}
+	})
 }
 
 func TestRunCanceled(t *testing.T) {

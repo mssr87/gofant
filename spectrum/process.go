@@ -29,6 +29,9 @@ type Options struct {
 	// are stored as 1e5 times flux per hertz, to flux per angstrom.
 	// Leave it false for normalized flux.
 	ConvertScaledFNuToFLambda bool
+	// ConvertFNuToFLambda converts unscaled flux or intensity per hertz to
+	// per angstrom. Leave it false for normalized flux and PFANT file values.
+	ConvertFNuToFLambda bool
 }
 
 // Result contains the fully supported output wavelengths and their values.
@@ -46,6 +49,10 @@ func Process(input Uniform, options Options) (Result, error) {
 	if options.Workers < 0 {
 		return Result{}, fmt.Errorf("spectrum worker limit must be nonnegative")
 	}
+	if options.ConvertScaledFNuToFLambda && options.ConvertFNuToFLambda {
+		return Result{}, fmt.Errorf("select one input flux scale for conversion to per angstrom")
+	}
+	convertFlux := options.ConvertScaledFNuToFLambda || options.ConvertFNuToFLambda
 	start, spacing := input.StartAngstrom, input.StepAngstrom
 	if len(input.Values) == 0 || !positive(start) || !positive(spacing) {
 		return Result{}, fmt.Errorf("spectrum requires a finite positive start and step and at least one sample")
@@ -94,19 +101,24 @@ func Process(input Uniform, options Options) (Result, error) {
 			return Result{}, err
 		}
 		values, gridStep = targets, step
-	} else if options.ConvertScaledFNuToFLambda {
+	} else if convertFlux {
 		values = append([]float64(nil), values...)
 	}
 
 	if len(kernel) > len(values) {
 		return Result{}, fmt.Errorf("Gaussian kernel requires %d samples, spectrum has %d", len(kernel), len(values))
 	}
-	if options.ConvertScaledFNuToFLambda {
+	if convertFlux {
 		const speedOfLightCGS = float64(float32(2.997929e10))
-		const scaledConversion = float64(float32(1e11))
+		// Preserve nulbad's binary32 conversion factor. Undo the file
+		// scale in the coefficient when the values came from synthesis.
+		conversion := float64(float32(1e11))
+		if options.ConvertFNuToFLambda {
+			conversion *= 1e5
+		}
 		for i, value := range values {
 			wavelength := at(i, gridStep)
-			ca := scaledConversion / (wavelength * wavelength)
+			ca := conversion / (wavelength * wavelength)
 			values[i] = value * float64(ca*speedOfLightCGS)
 		}
 	}

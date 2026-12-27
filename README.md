@@ -24,7 +24,7 @@ go get github.com/mssr87/gofant
 Run an example with hosted inputs from a checkout.
 
 ```sh
-go run ./examples/arcturus
+go run ./examples arcturus
 ```
 
 The [SDK guide](docs/usage.md#run-the-full-pipeline) lists all six examples,

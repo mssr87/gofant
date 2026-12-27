@@ -56,6 +56,7 @@ func TestProcessRejectsUnsupportedGrid(t *testing.T) {
 		{"resampling_to_empty_spectrum", Options{StepAngstrom: 10}},
 		{"kernel_longer_than_spectrum", Options{FWHMAngstrom: .5}},
 		{"invalid_step", Options{StepAngstrom: -1}},
+		{"conflicting_flux_scales", Options{ConvertFNuToFLambda: true, ConvertScaledFNuToFLambda: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := Process(input, tc.opts); err == nil {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package stellar
+package main
 
 import (
 	"context"
@@ -42,11 +42,11 @@ func resolve(ctx context.Context, client *http.Client, dataset string) (remoteIn
 		return remoteInputs{}, fmt.Errorf("decode dataset manifest: %w", err)
 	}
 
-	files := make(map[string]artifact)
-	inputs := manifest["examples/"+dataset][version].Inputs
-	if len(inputs) == 0 {
-		return remoteInputs{}, fmt.Errorf("manifest has no inputs for examples/%s %s", dataset, version)
+	setup := manifest["examples/"+dataset][version]
+	if setup.URL == "" || len(setup.Inputs) == 0 {
+		return remoteInputs{}, fmt.Errorf("manifest has no main.dat or inputs for examples/%s %s", dataset, version)
 	}
+	files := map[string]artifact{"main.dat": setup}
 	for name, key := range map[string]string{
 		"grid.moo":      "marcs/grid/barbuy-pfant",
 		"absoru2.dat":   "hydrogen/ionization/pfant",
@@ -57,7 +57,7 @@ func resolve(ctx context.Context, client *http.Client, dataset string) (remoteIn
 		"abonds.dat":    "composition/abundances/" + dataset,
 		"dissoc.dat":    "composition/dissociation/" + dataset,
 	} {
-		pin := inputs[key]
+		pin := setup.Inputs[key]
 		file := manifest[key][pin]
 		if file.URL == "" {
 			return remoteInputs{}, fmt.Errorf("manifest has no URL for %s %q", key, pin)
