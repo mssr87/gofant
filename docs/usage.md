@@ -503,6 +503,29 @@ Use the same dissociation table and abundance offset when setting them
 on both sources. The calculation shares the equilibrium solve across
 absorption sources. [Reproduce the MgH comparison](../reference/pfant/README.md#mgh-molecular-absorption)
 
+### Import molecular line lists
+
+Use `pfantio.ImportKuruczMolecularCatalog`,
+`pfantio.ImportHITRANMolecularCatalog`, or
+`pfantio.ImportTurboSpectrumMolecularCatalog` to turn source line records
+into a `molecular.Species`. Set the species constants, select the desired
+isotope or system where applicable, and supply the constants for each
+vibrational band in `pfantio.MolecularImportOptions`. Use
+`molecular.VibrationalConstants.Band` to calculate the band terms from
+lower-state constants and a supplied Franck–Condon factor.
+
+The importers use source oscillator strengths or HITRAN Einstein A
+coefficients. Older Kurucz records can use a caller-provided
+`LineStrength` function. This function can also supply factors from a
+Kovács calculation. The Go importers require supplied molecular
+constants and factors. PyFANT's molecular database and full Kovács
+toolbox remain available through the original companion software.
+[PyFANT conversion reference](https://trevisanj.github.io/PFANT/convmol.html)
+
+Pass the imported species to synthesis or save them with
+`pfantio.WriteMolecularCatalog`. The output carries the data PFANT needs
+for synthesis.
+
 ### Export PFANT molecular line diagnostics
 
 Use `pfantio.WriteConvmol` with a PFANT molecular catalog, atmosphere,
