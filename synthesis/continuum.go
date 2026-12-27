@@ -57,6 +57,19 @@ type Spectrum struct {
 	Normalized          []float64
 }
 
+// ContinuumOptions selects PFANT's continuum opacity sources. The zero
+// value uses calculated opacity and MARCS scattering, as PFANT does by default.
+type ContinuumOptions struct {
+	IncludeMARCSAbsorption   bool
+	DisableMARCSScattering   bool
+	DisableCalculatedOpacity bool
+}
+
+// UsesMARCS reports whether synthesis needs the MARCS opacity tables.
+func (options ContinuumOptions) UsesMARCS() bool {
+	return options.IncludeMARCSAbsorption || !options.DisableMARCSScattering
+}
+
 // SpectrumOptions selects the flux geometry and optional absorption sources.
 // Hydrogen is one supplied profile. HydrogenProfiles adds profiles in caller
 // order after Hydrogen. Atomic and Molecular accept catalog lines.
@@ -64,14 +77,15 @@ type Spectrum struct {
 // to share the solve. One source may omit the table and use the other's.
 type SpectrumOptions struct {
 	Flux             FluxOptions
+	Continuum        ContinuumOptions
 	Hydrogen         *hydrogen.OpticalDepthProfile
 	HydrogenProfiles []hydrogen.OpticalDepthProfile
 	Atomic           *AtomicOptions
 	Molecular        *MolecularOptions
 }
 
-// CalculateSpectrum synthesizes one interval with PFANT's standard continuum
-// and the selected line sources. All inputs are read-only.
+// CalculateSpectrum synthesizes one interval with the selected continuum
+// and line sources. All inputs are read-only.
 func CalculateSpectrum(model atmosphere.Model, opacity atmosphere.Opacity, ionization equilibrium.IonizationTable,
 	interval Interval, options SpectrumOptions,
 ) (Spectrum, error) {
@@ -96,7 +110,7 @@ func fillContinuumOnly(result *Spectrum) {
 // The observer borrows the per-sample vectors until the next sample.
 type spectrumSample struct {
 	wavelength, massFactor                         float64
-	calculated, scattering, opacity, source        []float64
+	calculated, marcs, opacity, source             []float64
 	hydrogenDepth, atomicOpacity, molecularOpacity []float64
 	useHydrogen                                    bool
 	continuum, flux, normalized                    float64
@@ -130,17 +144,33 @@ type spectrumPreparation struct {
 func prepareSpectrum(model atmosphere.Model, opacity atmosphere.Opacity, ionization equilibrium.IonizationTable,
 	options SpectrumOptions,
 ) (spectrumPreparation, error) {
-	n, waves := len(model.Layers), len(opacity.WavelengthsAngstrom)
-	if n < 4 || waves < 2 || len(opacity.Scattering)%n != 0 || len(opacity.Scattering)/n != waves {
-		return spectrumPreparation{}, fmt.Errorf("invalid continuum atmosphere or scattering dimensions")
+	n := len(model.Layers)
+	if n < 4 {
+		return spectrumPreparation{}, fmt.Errorf("synthesis requires at least four atmospheric layers")
+	}
+	if options.Continuum.DisableCalculatedOpacity && !options.Continuum.UsesMARCS() {
+		return spectrumPreparation{}, fmt.Errorf("synthesis requires at least one continuum opacity source")
 	}
 	populations, err := equilibrium.SynthesisPopulations(model, ionization)
 	if err != nil {
 		return spectrumPreparation{}, err
 	}
-	massFactor := scatteringMassFactor(opacity.Abundances)
-	if opacity.Abundances[0] == 0 || !finite(massFactor) || massFactor <= 0 {
-		return spectrumPreparation{}, fmt.Errorf("invalid MARCS scattering mass factor")
+	var massFactor float64
+	if options.Continuum.UsesMARCS() {
+		waves := len(opacity.WavelengthsAngstrom)
+		if waves < 2 {
+			return spectrumPreparation{}, fmt.Errorf("MARCS opacity requires at least two wavelengths")
+		}
+		if options.Continuum.IncludeMARCSAbsorption && len(opacity.Absorption) != n*waves {
+			return spectrumPreparation{}, fmt.Errorf("invalid MARCS absorption dimensions")
+		}
+		if !options.Continuum.DisableMARCSScattering && len(opacity.Scattering) != n*waves {
+			return spectrumPreparation{}, fmt.Errorf("invalid MARCS scattering dimensions")
+		}
+		massFactor = marcsMassFactor(opacity.Abundances)
+		if opacity.Abundances[0] == 0 || !finite(massFactor) || massFactor <= 0 {
+			return spectrumPreparation{}, fmt.Errorf("invalid MARCS opacity mass factor")
+		}
 	}
 	column := make([]float64, n)
 	for i, layer := range model.Layers {
@@ -178,14 +208,17 @@ func (prepared spectrumPreparation) calculateBlock(start, guard, step float64, f
 	}
 	model, opacity, populations := prepared.model, prepared.opacity, prepared.populations
 	n, samples := len(model.Layers), int(points)
-	waves := len(opacity.WavelengthsAngstrom)
-	left, err := continuum.SynthesisOpacity(model, populations, start)
-	if err != nil {
-		return Spectrum{}, err
-	}
-	right, err := continuum.SynthesisOpacity(model, populations, guard)
-	if err != nil {
-		return Spectrum{}, err
+	var left, right []float64
+	if !options.Continuum.DisableCalculatedOpacity {
+		var err error
+		left, err = continuum.SynthesisOpacity(model, populations, start)
+		if err != nil {
+			return Spectrum{}, err
+		}
+		right, err = continuum.SynthesisOpacity(model, populations, guard)
+		if err != nil {
+			return Spectrum{}, err
+		}
 	}
 	massFactor, column := prepared.massFactor, prepared.column
 
@@ -193,12 +226,9 @@ func (prepared spectrumPreparation) calculateBlock(start, guard, step float64, f
 	for i := range wavelengths {
 		wavelengths[i] = start + float64(step*float64(i))
 	}
-	scattering := make([]float64, n*samples)
-	for i := range n {
-		err := numerics.ResampleLinear(scattering[i*samples:(i+1)*samples], opacity.WavelengthsAngstrom, opacity.Scattering[i*waves:(i+1)*waves], wavelengths)
-		if err != nil {
-			return Spectrum{}, fmt.Errorf("resample MARCS scattering at layer %d: %w", i, err)
-		}
+	marcs, err := resampleMARCSOpacity(opacity, options.Continuum, n, wavelengths)
+	if err != nil {
+		return Spectrum{}, err
 	}
 
 	sourceLeft, sourceRight := make([]float64, n+1), make([]float64, n+1)
@@ -255,22 +285,26 @@ func (prepared spectrumPreparation) calculateBlock(start, guard, step float64, f
 		}
 	}
 	source, depth := make([]float64, n+1), make([]float64, n+1)
-	calculated, scaledScattering, total := make([]float64, n), make([]float64, n), make([]float64, n)
+	calculated, scaledMARCS, total := make([]float64, n), make([]float64, n), make([]float64, n)
 	for sample, wavelength := range wavelengths {
 		offset := origin + float64(step*float64(sample))
 		fraction := (offset - origin) / (last - origin)
 		for layer := range n {
-			value := left[layer]
-			switch sample {
-			case samples - 1:
-				value = right[layer]
-			case 0:
-			default:
-				value += float64((right[layer] - value) * fraction)
+			if left != nil {
+				value := left[layer]
+				switch sample {
+				case samples - 1:
+					value = right[layer]
+				case 0:
+				default:
+					value += float64((right[layer] - value) * fraction)
+				}
+				calculated[layer] = value
 			}
-			calculated[layer] = value
-			scaledScattering[layer] = scattering[layer*samples+sample] * massFactor
-			total[layer] = value + scaledScattering[layer]
+			if marcs != nil {
+				scaledMARCS[layer] = marcs[layer*samples+sample] * massFactor
+			}
+			total[layer] = calculated[layer] + scaledMARCS[layer]
 		}
 		for i, low := range sourceLeft {
 			source[i] = float64((sourceRight[i]-low)*float64(float32(sample)))/float64(float32(samples-1)) + low
@@ -321,7 +355,7 @@ func (prepared spectrumPreparation) calculateBlock(start, guard, step float64, f
 		}
 		if observe != nil {
 			err := observe(spectrumSample{
-				wavelength: wavelength, massFactor: massFactor, calculated: calculated, scattering: scaledScattering,
+				wavelength: wavelength, massFactor: massFactor, calculated: calculated, marcs: scaledMARCS,
 				opacity: total, source: source, hydrogenDepth: sampleLineDepth, atomicOpacity: atomicOpacity, molecularOpacity: molecularOpacity, useHydrogen: useHydrogen,
 				continuum: value, flux: lineFlux, normalized: normalized,
 			})
@@ -374,7 +408,40 @@ func finite(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
-func scatteringMassFactor(abundances [92]float64) float64 {
+func resampleMARCSOpacity(opacity atmosphere.Opacity, options ContinuumOptions, layers int, wavelengths []float64) ([]float64, error) {
+	if !options.UsesMARCS() {
+		return nil, nil
+	}
+	name, primary := "scattering", opacity.Scattering
+	if options.IncludeMARCSAbsorption {
+		name, primary = "absorption", opacity.Absorption
+	}
+	samples, waves := len(wavelengths), len(opacity.WavelengthsAngstrom)
+	result := make([]float64, layers*samples)
+	var scattering []float64
+	if options.IncludeMARCSAbsorption && !options.DisableMARCSScattering {
+		scattering = make([]float64, samples)
+	}
+	for layer := range layers {
+		out := result[layer*samples : (layer+1)*samples]
+		start, end := layer*waves, (layer+1)*waves
+		if err := numerics.ResampleLinear(out, opacity.WavelengthsAngstrom, primary[start:end], wavelengths); err != nil {
+			return nil, fmt.Errorf("resample MARCS %s at layer %d: %w", name, layer, err)
+		}
+		if scattering != nil {
+			if err := numerics.ResampleLinear(scattering, opacity.WavelengthsAngstrom, opacity.Scattering[start:end], wavelengths); err != nil {
+				return nil, fmt.Errorf("resample MARCS scattering at layer %d: %w", layer, err)
+			}
+			// PFANT sums the two MARCS terms before applying the mass factor.
+			for i, value := range scattering {
+				out[i] += value
+			}
+		}
+	}
+	return result, nil
+}
+
+func marcsMassFactor(abundances [92]float64) float64 {
 	// PFANT stores the atomic weights in atomic-number order, rounded as
 	// default-real literals before promoting them to double precision.
 	weights := [92]float32{

@@ -22,11 +22,15 @@ func ReadPFANTRunOptions(r io.Reader) (RunOptions, error) {
 		Span: synthesis.Interval{
 			StartAngstrom: config.LowerAngstrom, EndAngstrom: config.UpperAngstrom, StepAngstrom: config.StepAngstrom,
 		},
-		IntervalWidthAngstrom: config.IntervalWidthAngstrom,
-		Composition:           Composition{AbundanceOffsetDex: config.AbundanceOffsetDex},
-		Flux:                  synthesis.FluxOptions{UseDiskPosition: config.UseDiskPosition, Mu: config.Mu},
-		MicroturbulenceKMS:    config.MicroturbulenceKMS,
-		MicroturbulenceLogTau: config.MicroturbulenceLogTau,
+		IntervalWidthAngstrom:  config.IntervalWidthAngstrom,
+		Composition:            Composition{AbundanceOffsetDex: config.AbundanceOffsetDex},
+		Flux:                   synthesis.FluxOptions{UseDiskPosition: config.UseDiskPosition, Mu: config.Mu},
+		MicroturbulenceKMS:     config.MicroturbulenceKMS,
+		MicroturbulenceLogTau:  config.MicroturbulenceLogTau,
+		HydrogenMetallicityDex: &config.Parameters.FeH,
+		PFANTOutput: PFANTOutputMetadata{
+			FluxPrefix: config.FluxPrefix, PlotScaleX: config.PlotScaleX, PlotScaleY: config.PlotScaleY,
+		},
 	}
 	if config.FWHMAngstrom > 0 {
 		options.Broadening = &Broadening{FWHMAngstrom: config.FWHMAngstrom}

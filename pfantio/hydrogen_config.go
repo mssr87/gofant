@@ -31,10 +31,12 @@ type HydrogenConfig struct {
 // MainConfig contains the main.dat settings supported by the in-memory pipeline.
 type MainConfig struct {
 	HydrogenConfig
-	StepAngstrom          float64
-	IntervalWidthAngstrom float64
-	AbundanceOffsetDex    float64
-	FWHMAngstrom          float64
+	StepAngstrom           float64
+	IntervalWidthAngstrom  float64
+	AbundanceOffsetDex     float64
+	FWHMAngstrom           float64
+	PlotScaleX, PlotScaleY float64
+	FluxPrefix             string
 }
 
 // ReadMainConfig reads the stellar, synthesis, and broadening settings
@@ -54,54 +56,73 @@ func ReadHydrogenConfig(r io.Reader) (HydrogenConfig, error) {
 func readMainConfig(r io.Reader, full bool) (MainConfig, error) {
 	scanner := bufio.NewScanner(r)
 	line := 0
-	read := func(minimum int) ([]string, error) {
+	readRecord := func() (string, error) {
 		if !scanner.Scan() {
 			if err := scanner.Err(); err != nil {
-				return nil, err
+				return "", err
 			}
-			return nil, fmt.Errorf("main.dat record %d: %w", line+1, io.ErrUnexpectedEOF)
+			return "", fmt.Errorf("main.dat record %d: %w", line+1, io.ErrUnexpectedEOF)
 		}
 		line++
-		data, _, _ := strings.Cut(scanner.Text(), "!")
-		fields := strings.Fields(strings.ReplaceAll(data, ",", " "))
-		if len(fields) < minimum {
-			return nil, fmt.Errorf("main.dat record %d: expected at least %d fields", line, minimum)
-		}
-		return fields, nil
+		return scanner.Text(), nil
 	}
-	readFloats := func(n int) ([]float64, error) {
-		values := make([]float64, n)
-		for i := 0; i < n; {
-			fields, err := read(1)
+	// Each Fortran list-directed read consumes as many records as it needs.
+	// Expand repeated values only up to the number the read will use.
+	readValues := func(n int) ([]string, error) {
+		values := make([]string, 0, n)
+		for len(values) < n {
+			record, err := readRecord()
 			if err != nil {
 				return nil, err
 			}
-			for _, field := range fields {
-				if i == n {
-					break
+			data, _, _ := strings.Cut(record, "!")
+			data, _, terminated := strings.Cut(data, "/")
+			for _, field := range strings.Fields(strings.ReplaceAll(data, ",", " ")) {
+				repeat, value := uint64(1), field
+				if count, repeated, found := strings.Cut(field, "*"); found {
+					repeat, err = strconv.ParseUint(count, 10, 64)
+					if err != nil || repeat == 0 || repeated == "" {
+						return nil, fmt.Errorf("main.dat record %d: invalid repeated value %q", line, field)
+					}
+					value = repeated
 				}
-				values[i], err = legacyFloat(field)
-				if err != nil {
-					return nil, fmt.Errorf("main.dat record %d: %w", line, err)
+				for range int(min(repeat, uint64(n-len(values)))) {
+					values = append(values, value)
 				}
-				i++
+				if len(values) == n {
+					return values, nil
+				}
+			}
+			if terminated {
+				return nil, fmt.Errorf("main.dat record %d: expected %d values before list terminator", line, n)
+			}
+		}
+		return values, nil
+	}
+	readFloats := func(n int) ([]float64, error) {
+		fields, err := readValues(n)
+		if err != nil {
+			return nil, err
+		}
+		values := make([]float64, n)
+		for i, field := range fields {
+			values[i], err = legacyFloat(field)
+			if err != nil {
+				return nil, fmt.Errorf("main.dat through record %d: %w", line, err)
 			}
 		}
 		return values, nil
 	}
 
-	if _, err := read(0); err != nil { // Title
+	if _, err := readRecord(); err != nil { // Title
 		return MainConfig{}, err
 	}
-	sampling, err := read(0)
+	sampling, err := readValues(5)
 	if err != nil {
 		return MainConfig{}, err
 	}
 	config := MainConfig{}
 	if full {
-		if len(sampling) < 5 {
-			return MainConfig{}, fmt.Errorf("main.dat record %d: expected at least 5 fields", line)
-		}
 		config.StepAngstrom, err = legacyFloat(sampling[1])
 		if err != nil || config.StepAngstrom <= 0 {
 			return MainConfig{}, fmt.Errorf("main.dat record %d: invalid synthesis step %q", line, sampling[1])
@@ -110,6 +131,14 @@ func readMainConfig(r io.Reader, full bool) (MainConfig, error) {
 		if err != nil || config.FWHMAngstrom < 0 {
 			return MainConfig{}, fmt.Errorf("main.dat record %d: invalid broadening FWHM %q", line, sampling[4])
 		}
+		config.PlotScaleX, err = legacyFloat(sampling[2])
+		if err != nil {
+			return MainConfig{}, fmt.Errorf("main.dat record %d: %w", line, err)
+		}
+		config.PlotScaleY, err = legacyFloat(sampling[3])
+		if err != nil {
+			return MainConfig{}, fmt.Errorf("main.dat record %d: %w", line, err)
+		}
 	}
 	velocity, err := readFloats(1)
 	if err != nil {
@@ -117,7 +146,7 @@ func readMainConfig(r io.Reader, full bool) (MainConfig, error) {
 	}
 	config.MicroturbulenceKMS = velocity
 	if velocity[0] > 900 {
-		fields, err := read(1)
+		fields, err := readValues(1)
 		if err != nil {
 			return MainConfig{}, err
 		}
@@ -142,7 +171,7 @@ func readMainConfig(r io.Reader, full bool) (MainConfig, error) {
 		return MainConfig{}, err
 	}
 	config.Parameters = atmosphere.Parameters{TemperatureK: stellar[0], LogGravityCGS: stellar[1], FeH: stellar[2]}
-	disk, err := read(2)
+	disk, err := readValues(2)
 	if err != nil {
 		return MainConfig{}, err
 	}
@@ -163,13 +192,18 @@ func readMainConfig(r io.Reader, full bool) (MainConfig, error) {
 			return MainConfig{}, err
 		}
 		config.AbundanceOffsetDex = offset[0]
-	} else if _, err := read(0); err != nil {
+	} else if _, err := readValues(1); err != nil {
 		return MainConfig{}, err
 	}
-	for range 2 { // Obsolete abundance corrections and output filename prefix.
-		if _, err := read(0); err != nil {
-			return MainConfig{}, err
-		}
+	if _, err := readRecord(); err != nil { // Obsolete abundance corrections.
+		return MainConfig{}, err
+	}
+	prefix, err := readRecord()
+	if err != nil {
+		return MainConfig{}, err
+	}
+	if full {
+		config.FluxPrefix = strings.TrimRight(prefix[:min(len(prefix), 64)], " ")
 	}
 	interval, err := readFloats(3)
 	if err != nil {

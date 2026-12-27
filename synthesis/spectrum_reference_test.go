@@ -88,7 +88,7 @@ func TestSolarHydrogenSpectrumReference(t *testing.T) {
 				got  []float64
 			}{
 				{"calculated opacity", sample.calculated},
-				{"MARCS scattering", sample.scattering},
+				{"MARCS scattering", sample.marcs},
 				{"total opacity", sample.opacity},
 				{"Planck source", sample.source},
 			} {

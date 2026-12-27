@@ -112,30 +112,64 @@ func PrepareSpecies(model atmosphere.Model, species Species, pressures equilibri
 // PrepareLine computes the population, Doppler width, and oscillator
 // strength for a transition in a band of the prepared species.
 func (prepared PreparedSpecies) PrepareLine(band Band, line Transition) (PreparedLine, error) {
-	if !positive(line.WavelengthAngstrom) || !nonnegative(line.HonlLondon) || !nonnegative(line.J) ||
-		!nonnegative(band.FranckCondon) || !nonnegative(band.Scale) ||
-		!finite(band.VibrationalTermPerCM) || !finite(band.RotationalPerCM) || !finite(band.CentrifugalDistortionPerCM) {
-		return PreparedLine{}, fmt.Errorf("invalid molecular transition at %g Å", line.WavelengthAngstrom)
+	factors, err := prepared.species.lineFactors(band, line)
+	if err != nil {
+		return PreparedLine{}, err
 	}
-	species := prepared.species
-	wavelengthCM := float64(float32(1e-8)) * line.WavelengthAngstrom
-	strength := float64(float32(8.8525e-13)) * (wavelengthCM * wavelengthCM) * species.OscillatorStrength *
-		band.FranckCondon * line.HonlLondon * band.Scale
-	result := PreparedLine{Layers: make([]Layer, len(prepared.layers)), Strength: strength}
-	j := line.J
-	rotational := (j + 1) * j
-	lower := species.ElectronicTermPerCM + band.VibrationalTermPerCM + band.RotationalPerCM*(j+1)*j
-	correction := band.CentrifugalDistortionPerCM*(rotational*rotational) + 2*band.RotationalPerCM
+	result := PreparedLine{Layers: make([]Layer, len(prepared.layers)), Strength: factors.strength}
 	for i, layer := range prepared.layers {
-		csc := math.Exp(-layer.thermal*lower) * (2 - species.Symmetry) * (2*j + 1) * math.Exp(layer.thermal*correction)
-		population := csc * layer.chemical * layer.pressureA * layer.pressureB / layer.pressureH
-		width := wavelengthCM / c * layer.velocityWidth
-		if !nonnegative(population) || !positive(width) || !nonnegative(strength) {
+		population := factors.populationFactor(layer.thermal) * layer.chemical * layer.pressureA * layer.pressureB / layer.pressureH
+		width := factors.wavelengthCM / c * layer.velocityWidth
+		if !nonnegative(population) || !positive(width) || !nonnegative(factors.strength) {
 			return PreparedLine{}, fmt.Errorf("invalid molecular population or width at %g Å, layer %d", line.WavelengthAngstrom, i)
 		}
 		result.Layers[i] = Layer{Population: population, WidthCM: width}
 	}
 	return result, nil
+}
+
+// LineStrengthFactors returns PFANT's molecular oscillator strength (gfm)
+// and thermal population factor (csc). Theta is 5040 / temperature in K.
+// The convmol diagnostic evaluates csc at the outermost atmosphere layer.
+func (species Species) LineStrengthFactors(band Band, line Transition, theta float64) (gfm, csc float64, err error) {
+	factors, err := species.lineFactors(band, line)
+	if err != nil {
+		return 0, 0, err
+	}
+	gfm, csc = factors.strength, factors.populationFactor(hcOverKB*(theta/5040))
+	if !positive(theta) || !nonnegative(gfm) || !nonnegative(csc) {
+		return 0, 0, fmt.Errorf("invalid molecular strength or temperature at %g Å", line.WavelengthAngstrom)
+	}
+	return gfm, csc, nil
+}
+
+type lineFactors struct {
+	wavelengthCM, strength  float64
+	lower, correction       float64
+	symmetry, angularWeight float64
+}
+
+func (species Species) lineFactors(band Band, line Transition) (lineFactors, error) {
+	if !positive(line.WavelengthAngstrom) || !nonnegative(line.HonlLondon) || !nonnegative(line.J) ||
+		!nonnegative(band.FranckCondon) || !nonnegative(band.Scale) ||
+		!finite(band.VibrationalTermPerCM) || !finite(band.RotationalPerCM) || !finite(band.CentrifugalDistortionPerCM) {
+		return lineFactors{}, fmt.Errorf("invalid molecular transition at %g Å", line.WavelengthAngstrom)
+	}
+	wavelengthCM := float64(float32(1e-8)) * line.WavelengthAngstrom
+	strength := float64(float32(8.8525e-13)) * (wavelengthCM * wavelengthCM) * species.OscillatorStrength *
+		band.FranckCondon * line.HonlLondon * band.Scale
+	j := line.J
+	rotational := (j + 1) * j
+	lower := species.ElectronicTermPerCM + band.VibrationalTermPerCM + band.RotationalPerCM*(j+1)*j
+	correction := band.CentrifugalDistortionPerCM*(rotational*rotational) + 2*band.RotationalPerCM
+	return lineFactors{
+		wavelengthCM: wavelengthCM, strength: strength, lower: lower, correction: correction,
+		symmetry: 2 - species.Symmetry, angularWeight: 2*j + 1,
+	}, nil
+}
+
+func (factors lineFactors) populationFactor(thermal float64) float64 {
+	return math.Exp(-thermal*factors.lower) * factors.symmetry * factors.angularWeight * math.Exp(thermal*factors.correction)
 }
 
 // AddOpacity adds this line's opacity in cm² per hydrogen nucleus to dst.

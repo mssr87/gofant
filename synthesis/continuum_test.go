@@ -4,6 +4,7 @@ package synthesis_test
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -12,6 +13,58 @@ import (
 	"github.com/mssr87/gofant/hydrogen"
 	"github.com/mssr87/gofant/synthesis"
 )
+
+func TestContinuumOpacitySources(t *testing.T) {
+	model, opacity, table := testAtmosphere()
+	for i := range model.Layers {
+		model.Layers[i].Theta = 1.2 - .1*float64(i)
+	}
+	opacity.Absorption = make([]float64, len(opacity.Scattering))
+	summed := make([]float64, len(opacity.Scattering))
+	for i := range opacity.Absorption {
+		opacity.Absorption[i] = 2 + float64(i)/4
+		summed[i] = opacity.Absorption[i] + opacity.Scattering[i]
+	}
+
+	span := synthesis.Interval{StartAngstrom: 6550, EndAngstrom: 6556, StepAngstrom: .5}
+	calculate := func(opacity atmosphere.Opacity, modes synthesis.ContinuumOptions) synthesis.Spectrum {
+		t.Helper()
+		got, err := synthesis.CalculateSpectrumRange(model, opacity, table, span, 2, synthesis.SpectrumOptions{Continuum: modes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	tabulated := calculate(opacity, synthesis.ContinuumOptions{IncludeMARCSAbsorption: true, DisableCalculatedOpacity: true})
+	combined := opacity
+	combined.Scattering = summed
+	combined.Absorption = nil
+	scatteringOnly := synthesis.ContinuumOptions{DisableCalculatedOpacity: true}
+	if expected := calculate(combined, scatteringOnly); !reflect.DeepEqual(tabulated, expected) {
+		t.Fatal("combined MARCS terms did not produce the same result as the summed table")
+	}
+	absorption := opacity
+	absorption.Scattering = nil
+	absOnly := calculate(absorption, synthesis.ContinuumOptions{
+		IncludeMARCSAbsorption: true, DisableMARCSScattering: true, DisableCalculatedOpacity: true,
+	})
+	if slices.Equal(tabulated.Flux, absOnly.Flux) {
+		t.Fatal("enabling scattering did not change the absorption-only spectrum")
+	}
+	calculated := calculate(atmosphere.Opacity{}, synthesis.ContinuumOptions{DisableMARCSScattering: true})
+	if slices.Equal(calculate(opacity, synthesis.ContinuumOptions{}).Flux, calculated.Flux) {
+		t.Fatal("enabling scattering did not change the calculated-only spectrum")
+	}
+
+	for _, mode := range []synthesis.ContinuumOptions{
+		{IncludeMARCSAbsorption: true, DisableMARCSScattering: true},
+		{DisableCalculatedOpacity: true, DisableMARCSScattering: true},
+	} {
+		if _, err := synthesis.CalculateSpectrum(model, atmosphere.Opacity{}, table, span, synthesis.SpectrumOptions{Continuum: mode}); err == nil {
+			t.Fatalf("accepted missing continuum opacity for %+v", mode)
+		}
+	}
+}
 
 func testAtmosphere() (atmosphere.Model, atmosphere.Opacity, equilibrium.IonizationTable) {
 	model := atmosphere.Model{HeliumAbundance: .085, Layers: make([]atmosphere.Layer, 5)}

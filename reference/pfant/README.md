@@ -222,6 +222,31 @@ The largest relative differences in the raw flux comparison were
 8.67 × 10⁻¹⁶ and 8.03 × 10⁻¹⁶, respectively.
 [Pinned Arcturus inputs](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/arcturus)
 
+The harness also checks all seven nonempty continuum opacity
+combinations with absorption lines disabled. It uses 2000–2002 Å for
+MARCS scattering alone and 6059–6065 Å for the other combinations.
+[Continuum opacity results](../../docs/pfant-comparisons.md#continuum-opacity-modes)
+
+For automatic dissociation it runs 5155–5200 Å with no `dissoc.dat` and
+the full atomic and molecular catalogs. The Go test checks the generated
+audit file byte for byte against PFANT's `auto-dissoc.dat` and compares all three
+printed spectra. [Automatic dissociation results](../../docs/pfant-comparisons.md#automatic-dissociation-table)
+
+The same window also checks a `mollist.dat` run with the full molecular
+catalog followed by a separate MgH catalog. The files match byte for
+byte with both catalogs loaded in list order.
+
+An atomic-only run at the same wavelengths checks `--zinf 0.01`.
+All three files match with the override below the catalog minimum.
+
+The saved-atmosphere case uses 6559–6565 Å and changes `main.dat`'s
+hydrogen metallicity to −1.70 dex while keeping the existing model.
+The saved case uses a compact `2*1.0` sampling entry. GoFANT compares
+the regenerated H-alpha profile, final `progress.txt`, and all three spectra
+resumed from the saved Fortran files. The harness also compares both
+`convmol` output formats at 5155–5160 Å with the full molecular catalog.
+All seven files match byte for byte.
+
 The harness requires Docker and a local MARCS grid. The grid mount is
 read-only and generated spectra stay in temporary directories. Normal Go
 tests run without either dependency.

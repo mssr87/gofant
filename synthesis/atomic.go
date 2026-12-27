@@ -24,6 +24,9 @@ type AtomicOptions struct {
 	// AbundanceOffsetDex scales the dissociation table like PFANT's main_afstar.
 	// Supply AbundancesPerHydrogen with that offset already applied.
 	AbundanceOffsetDex float64
+	// WingRadiusOverrideAngstrom replaces every catalog wing radius after
+	// minimum adjustment, as PFANT --zinf does. Nil uses catalog radii.
+	WingRadiusOverrideAngstrom *float64
 }
 
 type atomicIntervalLine struct {
@@ -42,8 +45,15 @@ func prepareAtomicLines(model atmosphere.Model, populations []equilibrium.Hydrog
 	var result []atomicIntervalLine
 	var dissociation []equilibrium.DissociationLayer
 	elements := make(map[string]atomic.PreparedElement)
+	override := options.WingRadiusOverrideAngstrom
+	if override != nil && (!finite(*override) || *override < 0) {
+		return nil, fmt.Errorf("atomic wing radius override must be finite and nonnegative")
+	}
 	for i, transition := range options.Transitions {
 		wavelength, radius := transition.WavelengthAngstrom, transition.WingRadius()
+		if override != nil {
+			radius = *override
+		}
 		if !finite(wavelength) || wavelength <= 0 || !finite(radius) {
 			return nil, fmt.Errorf("invalid wavelength or wing radius for atomic transition %d", i)
 		}

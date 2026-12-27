@@ -79,6 +79,10 @@ type BlockOptions struct {
 	// Workers is the maximum number of intervals in flight, including those
 	// awaiting delivery. Zero selects one worker.
 	Workers int
+	// Progress is called with (0, total) before computing intervals and
+	// after each successful delivery. Calls are serial and in order.
+	// Returning an error stops the run.
+	Progress func(completed, total int) error
 }
 
 // StreamSpectrumBlocks calls emit in wavelength order with the zero-based
@@ -128,6 +132,14 @@ func StreamSpectrumBlocks(ctx context.Context, model atmosphere.Model, opacity a
 			candidates = append(candidates, profile)
 		}
 	}
+	if execution.Progress != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := execution.Progress(0, count); err != nil {
+			return fmt.Errorf("report synthesis progress: %w", err)
+		}
+	}
 	type outcome struct {
 		block Spectrum
 		err   error
@@ -164,7 +176,15 @@ func StreamSpectrumBlocks(ctx context.Context, model atmosphere.Model, opacity a
 		if result.err != nil {
 			return fmt.Errorf("synthesis interval %d: %w", i+1, result.err)
 		}
-		return emit(i, count, result.block)
+		if err := emit(i, count, result.block); err != nil {
+			return err
+		}
+		if execution.Progress != nil {
+			if err := execution.Progress(i+1, count); err != nil {
+				return fmt.Errorf("report synthesis progress: %w", err)
+			}
+		}
+		return nil
 	}
 	return ordered.Run(ctx, count, min(max(1, execution.Workers), count), run, deliver)
 }

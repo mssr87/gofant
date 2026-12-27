@@ -140,6 +140,10 @@ func ReadAtomicAbundances(r io.Reader, offsetDex float64) (map[string]float64, e
 	if math.IsNaN(scale) || math.IsInf(scale, 0) {
 		return nil, fmt.Errorf("invalid atomic abundance offset")
 	}
+	return readAtomicAbundances(r, scale, nil)
+}
+
+func readAtomicAbundances(r io.Reader, scale float64, logarithmic map[string]float64) (map[string]float64, error) {
 	lines := atomicRecords{scan: bufio.NewScanner(r), kind: "abonds"}
 	result := make(map[string]float64)
 	for {
@@ -163,6 +167,9 @@ func ReadAtomicAbundances(r io.Reader, offsetDex float64) (map[string]float64, e
 			return nil, fmt.Errorf("abonds line %d: duplicate element or invalid abundance", lines.line)
 		}
 		result[symbol] = abundance
+		if logarithmic != nil {
+			logarithmic[symbol] = value
+		}
 	}
 }
 

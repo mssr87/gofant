@@ -16,6 +16,8 @@ import (
 	"github.com/mssr87/gofant/molecular"
 )
 
+const maxMolecularSpecies = 80
+
 // ReadMolecularCatalog reads one PFANT molecular line file in catalog order.
 // A caller can concatenate the results of multiple files in mollist order.
 func ReadMolecularCatalog(r io.Reader) ([]molecular.Species, error) {
@@ -25,7 +27,7 @@ func ReadMolecularCatalog(r io.Reader) ([]molecular.Species, error) {
 		return nil, err
 	}
 	count, err := strconv.Atoi(counts[0])
-	if err != nil || count < 1 || count > 80 {
+	if err != nil || count < 1 || count > maxMolecularSpecies {
 		return nil, fmt.Errorf("invalid molecule count %q", counts[0])
 	}
 	if _, err := records.read(0); err != nil {

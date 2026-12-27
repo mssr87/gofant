@@ -99,6 +99,39 @@ The reference harness also covers solar and non-solar windows, raw flux
 and line-opacity comparisons, and multiple Balmer lines.
 [Synthesis reference validation](../reference/pfant/README.md)
 
+### Continuum opacity modes
+
+All three legacy flux files matched pinned PFANT byte for byte in the
+seven nonempty combinations of calculated continuum opacity, MARCS
+absorption, and MARCS scattering. Six combinations use 6059–6065 Å at
+0.02 Å in the bundled Arcturus setup. The scattering-only case uses
+2000–2002 Å because the same atmosphere is too optically thin for
+PFANT's flux integration in the red window. The modes exclude line
+absorption to isolate continuum behavior. The calculated-only case
+uses the models-only handoff. [Reproduce the comparison](../reference/pfant/README.md#arcturus-synthesis)
+
+### Automatic dissociation table
+
+With `dissoc.dat` absent, the Arcturus reference run used the built-in
+PFANT template filled from `abonds.dat`. GoFANT reproduced the
+`auto-dissoc.dat` audit file byte for byte, including the solver controls
+and molecular coefficients. Synthesis over 5155–5200 Å with the full atomic
+and molecular catalogs matched all three legacy flux files byte for byte.
+[Reproduce the comparison](../reference/pfant/README.md#arcturus-synthesis)
+
+### Molecular catalog lists
+
+The Arcturus 5155–5200 Å run also checks `mollist.dat` with two catalogs,
+the shared molecular catalog followed by a separate MgH catalog. GoFANT
+preserves that order. All three legacy spectra match pinned PFANT byte
+for byte. [Reproduce the comparison](../reference/pfant/README.md#arcturus-synthesis)
+
+### Atomic line-wing override
+
+The pinned Arcturus 5155–5200 Å comparison uses an atomic wing radius
+of 0.01 Å, below the normal catalog minimum. All three legacy spectrum
+files matched byte for byte. [Reproduce the comparison](../reference/pfant/README.md#arcturus-synthesis)
+
 ## Pipeline · MARCS grid to spectrum
 
 Both implementations open the grid and write the interpolated atmosphere,

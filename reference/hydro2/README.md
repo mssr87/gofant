@@ -56,7 +56,9 @@ resonance damping on or off. It compares continuum opacity, continuum
 optical depth, and flux, and exercises both disk-integrated quadratures
 and intensity at a specified disk position. The disk-position case reads
 the original `main.dat` and `hmap.dat` and uses quadratic microturbulence
-interpolation.
+interpolation. A separate solar H-alpha case combines that interpolation
+with `--zph 11.7`. Its printed profile matches byte for byte and the
+harness also compares the flux diagnostics.
 
 Run the layer broadening and worker-count benchmarks with this command.
 

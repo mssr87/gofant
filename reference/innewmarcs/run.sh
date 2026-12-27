@@ -40,7 +40,9 @@ EOF
     else
         set -- --opa F --fn_modgrid ../grid.mod
     fi
-    /reference/innewmarcs "$@" --asc F --explain T --allow "$allow" > run.log 2>&1 || {
+    asc=F
+    if [ "$mode" = local ]; then asc=T; fi
+    /reference/innewmarcs "$@" --asc "$asc" --explain T --allow "$allow" > run.log 2>&1 || {
         cat run.log >&2
         return 1
     }
@@ -71,8 +73,8 @@ if [ "$mode" = local ]; then
     /reference/make_grid /input/grid.moo
     run_case solar 5777 4.44 0
     run_case off-grid 5625 2.75 -0.25
-    tar --mtime=@0 -cf - grid.mod solar/main.dat solar/modeles.mod solar/innewmarcs_explain.txt \
-        off-grid/main.dat off-grid/modeles.mod off-grid/innewmarcs_explain.txt
+    tar --mtime=@0 -cf - grid.mod solar/main.dat solar/modeles.mod solar/modeles.asc solar/innewmarcs_explain.txt \
+        off-grid/main.dat off-grid/modeles.mod off-grid/modeles.asc off-grid/innewmarcs_explain.txt
     exit
 fi
 

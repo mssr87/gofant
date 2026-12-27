@@ -25,15 +25,77 @@ applies the requested offset once. Omit a line catalog for a run without
 that absorption source. Workers default to one and bound concurrency
 within a run.
 
+For depth-dependent microturbulence, set `QuadraticMicroturbulence` to
+use PFANT's `--interp 2` mode. The pipeline samples the velocities
+once for hydrogen, atomic, and molecular lines. Set
+`HydrogenAbundanceDivisor` to override the `hydro2 --zph` value.
+The default is 12, and this setting only affects hydrogen profiles.
+
+If you have `abonds.dat` and no `dissoc.dat`, use PFANT's built-in
+equilibrium template through `pfantio.ReadAbundancesAndDissociation`.
+
+```go
+abundances, table, err := pfantio.ReadAbundancesAndDissociation(abonds, nil)
+if err != nil {
+	return err
+}
+options.Composition.AbundancesPerHydrogen = abundances
+options.Composition.Dissociation = &table
+```
+
+Pass a `dissoc.dat` reader as the second argument when you have a table.
+The helper uses that table directly. The fallback requires the elements
+in PFANT's template, including its `A` entry, and returns an error if an
+entry is missing. It leaves the abundance offset for synthesis to apply.
+Use `pfantio.ReadAbundancesAndDissociationWithAudit` with an `io.Writer`
+to save PFANT's generated `auto-dissoc.dat`.
+
 For an existing PFANT run, pass an `io.Reader` for `main.dat` to
 `gofant.ReadPFANTRunOptions`. It reads the stellar parameters, wavelength
-sampling, microturbulence, flux geometry, abundance offset, and
-Gaussian width. It follows PFANT's wavelength rounding. Supply your
+sampling, microturbulence, flux geometry, abundance offset, Gaussian
+width, plot scales, and spectrum filename prefix. The prefix is
+available as `options.PFANTOutput.FluxPrefix` for callers naming files.
+It follows PFANT's wavelength rounding and accepts repeated values
+such as `2*1.0` in list-directed records. Supply your
 prepared datasets as usual, set the composition tables on the returned
 options, and pass those options to `Inputs.Run`. A positive Gaussian
 width enables broadening at the original spacing. To resample as well,
 set `options.Broadening.StepAngstrom`. When the file specifies zero width,
 set `options.Broadening` explicitly to request resampling.
+
+### Resume from a saved atmosphere
+
+Use `ReadPFANTPreparedAtmosphere` with an open `modeles.mod` reader and,
+for MARCS opacity, its matching `modeles.opa` reader. Supply the hydrogen
+map and an opener to reuse saved hydrogen profiles. The opener receives
+the filenames from the map and can read from any source.
+
+```go
+prepared, err := gofant.ReadPFANTPreparedAtmosphere(gofant.PFANTAtmosphereFiles{
+	Model: modelFile, Opacity: opacityFile, HydrogenMap: hmapFile,
+	OpenHydrogenProfile: openProfile,
+}, options.Span)
+if err != nil {
+	return err
+}
+options.Prepared = prepared
+result, err := inputs.Run(ctx, options)
+```
+
+Set `options.Prepared` directly for an in-memory model. `Inputs.Grid`
+and `Inputs.LoadOpacity` are unnecessary for either prepared workflow.
+Omit the hydrogen map to generate profiles from `Inputs.HydrogenLines`.
+An empty, non-nil `PreparedAtmosphere.HydrogenProfiles` disables hydrogen.
+The same inputs work with `Inputs.WritePFANTSpectrumFiles`, which uses
+the imported plot scales by default.
+
+For generated hydrogen profiles, `ReadPFANTRunOptions` uses the
+metallicity from `main.dat` even when the saved model has a different
+metallicity. Set `HydrogenMetallicityDex` explicitly when building
+options without `main.dat`. Standalone hydrogen calculations expose
+the same setting through `hydrogen.ProfileOptions.MetallicityDex`.
+
+### Process a grid target and broaden the spectrum
 
 The result contains a raw spectrum and, when requested, a broadened
 spectrum. By default both use unscaled cgs flux or intensity per hertz.
@@ -188,6 +250,10 @@ model headers up front and loads opacity only for selected records. Keep
 the file open while interpolating with opacity. For models-only
 `.mod` files, call `pfantio.ReadModelGrid` and pass the returned models
 to `atmosphere.Interpolate` or `atmosphere.NewGrid`.
+
+Use `pfantio.WriteModelASC` to export the interpolated atmosphere as
+PFANT's `modeles.asc` for Turbospectrum. It uses PFANT's fixed 5000 Å
+reference wavelength and 2 km/s export velocity.
 
 ### Load from another source
 
@@ -394,9 +460,20 @@ For carbon and oxygen, synthesis uses the calculated partial pressures
 from the dissociation table. A failed equilibrium solve returns an
 error with the affected atmospheric layer. [Reproduce the full-catalog comparison](../reference/pfant/README.md#full-atomic-catalog)
 
+Set `RunOptions.AtomicWingRadiusOverrideAngstrom` or
+`synthesis.AtomicOptions.WingRadiusOverrideAngstrom` to apply the same
+wing radius to every atomic line, as with PFANT `--zinf`. The override
+can be smaller than PFANT's usual minimum for catalog radii.
+
 ## Synthesize molecular absorption
 
 Read a PFANT molecular line file with `pfantio.ReadMolecularCatalog`.
+For `mollist.dat`, use `pfantio.ReadMolecularCatalogList(list, openCatalog)`.
+The opener resolves each name from the list and returns an `io.ReadCloser`.
+The loader reads and closes each catalog in list order, skipping blank
+lines and lines starting with `#`. It returns one species slice for
+`Inputs.MolecularSpecies` or `synthesis.MolecularOptions.Species`.
+
 When a run needs both catalogs, `pfantio.ReadLineCatalogs(atoms, molecules, 2)`
 can parse the independent readers concurrently. Use a worker limit of zero
 or one for serial loading. The returned transitions and species can be
@@ -426,6 +503,14 @@ Use the same dissociation table and abundance offset when setting them
 on both sources. The calculation shares the equilibrium solve across
 absorption sources. [Reproduce the MgH comparison](../reference/pfant/README.md#mgh-molecular-absorption)
 
+### Export PFANT molecular line diagnostics
+
+Use `pfantio.WriteConvmol` with a PFANT molecular catalog, atmosphere,
+and wavelength bounds. `ConvmolLogGF` writes the four oscillator-strength
+diagnostics using the outermost layer's temperature. `ConvmolVALD3`
+reproduces the pinned Fortran export, including its placeholder energies,
+oscillator strengths and damping values.
+
 ## Synthesize a wavelength span in intervals
 
 Use `synthesis.CalculateSpectrumRange` for a wide wavelength span. The
@@ -442,6 +527,24 @@ Each interval evaluates its own continuum endpoints. The result keeps
 one sample per wavelength, using the next interval's value where
 intervals meet, as PFANT's spectrum reader does.
 [Reproduce the multi-interval comparison](../reference/pfant/README.md#multi-interval-synthesis)
+
+### Select continuum opacity sources
+
+The zero value of `synthesis.ContinuumOptions` uses calculated gas
+opacity and MARCS scattering. Set `SpectrumOptions.Continuum` for
+stage calls or `gofant.RunOptions.Continuum` for the full pipeline.
+
+| PFANT setting | GoFANT option |
+| --- | --- |
+| `--abs T` with `--opa T` | `IncludeMARCSAbsorption: true` |
+| `--sca F` | `DisableMARCSScattering: true` |
+| `--absoru F` | `DisableCalculatedOpacity: true` |
+| `--opa F --absoru T` | `DisableMARCSScattering: true`, leaving the other fields at zero |
+
+When both MARCS terms are disabled, the pipeline can use a models-only
+grid with no opacity loader. At least one continuum source must be
+enabled, and the atmosphere must reach the optical depth needed for
+the flux calculation. [Pinned PFANT comparison](pfant-comparisons.md#continuum-opacity-modes)
 
 ## Write PFANT spectrum files
 
@@ -496,6 +599,17 @@ options are present, the helper uses their FWHM for the header. Call
 Zero or one worker runs serially. The worker limit covers blocks still
 being calculated and completed blocks awaiting delivery. A failed or
 canceled run can leave partial files. The caller owns the writers.
+
+Set `options.Progress` to receive the completed and total interval counts
+before the first interval and after each successful interval. The callback
+runs in wavelength order, including with multiple workers. To publish
+`progress.txt`, write each snapshot to a fresh or truncated destination
+with `pfantio.WriteProgress`.
+
+After a successful grid interpolation, call
+`pfantio.WriteInnewmarcsExplanation(out, selection, gridName, modelName)`
+to write PFANT's `innewmarcs_explain.txt`. The writer converts the SDK's
+zero-based grid indices to PFANT's one-based numbering.
 
 ## Broaden and resample a PFANT spectrum
 

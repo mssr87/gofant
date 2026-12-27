@@ -17,6 +17,9 @@ type ProfileOptions struct {
 	MicroturbulenceKMS []float64
 	// AbundanceDivisor overrides equilibrium.PFANTAbundanceDivisor when nonzero.
 	AbundanceDivisor float64
+	// MetallicityDex overrides the model's FeH for the hydrogen equilibrium
+	// calculation, as hydro2 does when main.dat supplies a different value.
+	MetallicityDex *float64
 	// Workers limits concurrent transitions. Zero selects one worker.
 	Workers int
 	// Broadening selects the Stark and Doppler calculation.
@@ -69,7 +72,11 @@ func calculateProfiles(model atmosphere.Model, table equilibrium.IonizationTable
 	if divisor == 0 {
 		divisor = equilibrium.PFANTAbundanceDivisor
 	}
-	populations, err := equilibrium.HydrogenPopulations(model, table, divisor)
+	compositionModel := model
+	if options.MetallicityDex != nil {
+		compositionModel.FeH = *options.MetallicityDex
+	}
+	populations, err := equilibrium.HydrogenPopulations(compositionModel, table, divisor)
 	if err != nil {
 		return nil, fmt.Errorf("hydrogen equilibrium: %w", err)
 	}

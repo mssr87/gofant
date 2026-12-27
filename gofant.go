@@ -47,21 +47,55 @@ type Composition struct {
 type RunOptions struct {
 	Target     atmosphere.Parameters
 	Atmosphere atmosphere.Options
-	Span       synthesis.Interval
+	// Prepared supplies an existing atmosphere and optionally saved profiles.
+	// With a prepared atmosphere, Target still supplies the PFANT output
+	// header. A zero Target uses the prepared model's parameters.
+	Prepared *PreparedAtmosphere
+	Span     synthesis.Interval
 	// IntervalWidthAngstrom is a positive multiple of Span.StepAngstrom.
 	IntervalWidthAngstrom float64
 	Composition           Composition
 	Flux                  synthesis.FluxOptions
+	Continuum             synthesis.ContinuumOptions
 	// MicroturbulenceKMS is one uniform velocity or one velocity per
 	// interpolated layer. With MicroturbulenceLogTau set, it gives velocities
-	// at those optical depths, sampled by linear interpolation.
+	// at those optical depths, sampled by linear interpolation by default.
 	MicroturbulenceKMS    []float64
 	MicroturbulenceLogTau []float64
-	HydrogenBroadening    hydrogen.BroadeningOptions
+	// QuadraticMicroturbulence uses PFANT's parabolic interpolation for
+	// depth-dependent velocities, equivalent to --interp 2.
+	QuadraticMicroturbulence bool
+	HydrogenBroadening       hydrogen.BroadeningOptions
+	// HydrogenAbundanceDivisor overrides hydro2's abundance scale (--zph).
+	// Zero keeps the PFANT default of 12. It only affects hydrogen profiles.
+	HydrogenAbundanceDivisor float64
+	// HydrogenMetallicityDex sets the metallicity used to generate hydrogen
+	// profiles. Nil uses the model's metallicity.
+	HydrogenMetallicityDex *float64
+	// AtomicWingRadiusOverrideAngstrom replaces the catalog wing radii,
+	// equivalent to PFANT --zinf. Nil uses the catalog radii.
+	AtomicWingRadiusOverrideAngstrom *float64
+	// PFANTOutput contains legacy output metadata, including the file prefix.
+	PFANTOutput PFANTOutputMetadata
 	// Broadening optionally resamples and broadens the emergent spectrum.
 	Broadening *Broadening
 	// Workers bounds parallel work within each stage. Zero selects one worker.
 	Workers int
+	// Progress reports completed synthesis intervals in order, starting at
+	// zero. Returning an error stops the run. See synthesis.BlockOptions.
+	Progress func(completed, total int) error
+}
+
+// PreparedAtmosphere contains caller-owned, read-only synthesis inputs. A
+// nil HydrogenProfiles slice generates profiles from Inputs.HydrogenLines.
+// A non-nil slice uses the supplied profiles in order, including an empty
+// slice to disable hydrogen. The model and profiles must use the same layers.
+type PreparedAtmosphere struct {
+	Model            atmosphere.Model
+	Opacity          atmosphere.Opacity
+	HydrogenProfiles []hydrogen.OpticalDepthProfile
+
+	hydrogenModel *atmosphere.Model
 }
 
 // Broadening controls post-processing of the three synthesized columns.
@@ -87,6 +121,7 @@ type BroadenedSpectrum struct {
 }
 
 // Result contains the atmosphere selection and synthesized spectra.
+// Selection is zero when the atmosphere was provided directly.
 // Broadened is nil when no post-processing was requested.
 type Result struct {
 	Selection atmosphere.Selection
@@ -108,7 +143,8 @@ func (inputs Inputs) Run(ctx context.Context, options RunOptions) (Result, error
 		return Result{}, err
 	}
 	raw, err := synthesis.CalculateSpectrumRangeContext(ctx, prepared.model, prepared.opacity, inputs.Ionization,
-		options.Span, options.IntervalWidthAngstrom, prepared.synthesis, synthesis.BlockOptions{Workers: options.Workers})
+		options.Span, options.IntervalWidthAngstrom, prepared.synthesis,
+		synthesis.BlockOptions{Workers: options.Workers, Progress: options.Progress})
 	if err != nil {
 		return Result{}, fmt.Errorf("synthesize spectrum: %w", err)
 	}
@@ -139,17 +175,28 @@ func (inputs Inputs) prepareRun(ctx context.Context, options RunOptions) (prepar
 	if options.Workers < 0 {
 		return preparedRun{}, fmt.Errorf("worker limit must be nonnegative")
 	}
-	if inputs.LoadOpacity == nil {
-		return preparedRun{}, fmt.Errorf("opacity loader is required")
+	var (
+		model     atmosphere.Model
+		opacity   atmosphere.Opacity
+		selection atmosphere.Selection
+		err       error
+	)
+	if options.Prepared != nil {
+		model, opacity = options.Prepared.Model, options.Prepared.Opacity
+	} else if options.Continuum.UsesMARCS() {
+		if inputs.LoadOpacity == nil {
+			return preparedRun{}, fmt.Errorf("opacity loader is required for MARCS continuum opacity")
+		}
+		model, opacity, selection, err = inputs.Grid.InterpolateWithOpacity(options.Target, options.Atmosphere,
+			func(index int) (atmosphere.Opacity, error) {
+				if err := ctx.Err(); err != nil {
+					return atmosphere.Opacity{}, err
+				}
+				return inputs.LoadOpacity(index)
+			})
+	} else {
+		model, selection, err = inputs.Grid.Interpolate(options.Target, options.Atmosphere)
 	}
-
-	model, opacity, selection, err := inputs.Grid.InterpolateWithOpacity(options.Target, options.Atmosphere,
-		func(index int) (atmosphere.Opacity, error) {
-			if err := ctx.Err(); err != nil {
-				return atmosphere.Opacity{}, err
-			}
-			return inputs.LoadOpacity(index)
-		})
 	if err != nil {
 		return preparedRun{}, fmt.Errorf("interpolate atmosphere: %w", err)
 	}
@@ -159,7 +206,7 @@ func (inputs Inputs) prepareRun(ctx context.Context, options RunOptions) (prepar
 
 	velocities := options.MicroturbulenceKMS
 	if len(options.MicroturbulenceLogTau) != 0 {
-		velocities, err = hydrogen.SampleMicroturbulence(model, options.MicroturbulenceLogTau, velocities, false)
+		velocities, err = hydrogen.SampleMicroturbulence(model, options.MicroturbulenceLogTau, velocities, options.QuadraticMicroturbulence)
 		if err != nil {
 			return preparedRun{}, fmt.Errorf("sample microturbulence: %w", err)
 		}
@@ -168,6 +215,10 @@ func (inputs Inputs) prepareRun(ctx context.Context, options RunOptions) (prepar
 	if err != nil {
 		return preparedRun{}, err
 	}
+	if options.Prepared != nil && options.Prepared.HydrogenProfiles != nil {
+		synthesisOptions.HydrogenProfiles = options.Prepared.HydrogenProfiles
+		return preparedRun{model: model, opacity: opacity, synthesis: synthesisOptions}, nil
+	}
 
 	var transitions []hydrogen.Transition
 	for _, line := range inputs.HydrogenLines {
@@ -175,8 +226,16 @@ func (inputs Inputs) prepareRun(ctx context.Context, options RunOptions) (prepar
 			transitions = append(transitions, line)
 		}
 	}
-	synthesisOptions.HydrogenProfiles, err = hydrogen.CalculateProfiles(model, inputs.Ionization, transitions,
-		hydrogen.ProfileOptions{MicroturbulenceKMS: velocities, Workers: options.Workers, Broadening: options.HydrogenBroadening})
+	hydrogenModel := model
+	if options.Prepared != nil && options.Prepared.hydrogenModel != nil {
+		hydrogenModel = *options.Prepared.hydrogenModel
+	}
+	synthesisOptions.HydrogenProfiles, err = hydrogen.CalculateProfiles(hydrogenModel, inputs.Ionization, transitions,
+		hydrogen.ProfileOptions{
+			MicroturbulenceKMS: velocities, Workers: options.Workers, Broadening: options.HydrogenBroadening,
+			AbundanceDivisor: options.HydrogenAbundanceDivisor,
+			MetallicityDex:   options.HydrogenMetallicityDex,
+		})
 	if err != nil {
 		return preparedRun{}, fmt.Errorf("calculate hydrogen profiles: %w", err)
 	}
@@ -189,7 +248,7 @@ func (inputs Inputs) synthesisOptions(options RunOptions, velocities []float64) 
 	if math.IsNaN(scale) || math.IsInf(scale, 0) || math.IsInf(composition.AbundanceOffsetDex, 0) {
 		return synthesis.SpectrumOptions{}, fmt.Errorf("invalid abundance offset %g dex", composition.AbundanceOffsetDex)
 	}
-	result := synthesis.SpectrumOptions{Flux: options.Flux}
+	result := synthesis.SpectrumOptions{Flux: options.Flux, Continuum: options.Continuum}
 	if len(inputs.AtomicLines) != 0 {
 		abundances := make(map[string]float64, len(composition.AbundancesPerHydrogen))
 		for symbol, abundance := range composition.AbundancesPerHydrogen {
@@ -198,6 +257,7 @@ func (inputs Inputs) synthesisOptions(options RunOptions, velocities []float64) 
 		result.Atomic = &synthesis.AtomicOptions{
 			Transitions: inputs.AtomicLines, Partitions: inputs.AtomicPartitions, AbundancesPerHydrogen: abundances,
 			MicroturbulenceKMS: velocities, Dissociation: composition.Dissociation, AbundanceOffsetDex: composition.AbundanceOffsetDex,
+			WingRadiusOverrideAngstrom: options.AtomicWingRadiusOverrideAngstrom,
 		}
 	}
 	if len(inputs.MolecularSpecies) != 0 {

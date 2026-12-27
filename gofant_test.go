@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mssr87/gofant"
@@ -34,7 +36,7 @@ func TestRunMatchesStageComposition(t *testing.T) {
 	}
 	for i := range model.Layers {
 		model.Layers[i] = atmosphere.Layer{
-			HydrogenColumn: float64(i+1) * 1e25, Theta: 1.2 - .1*float64(i),
+			HydrogenColumn: float64(i+1) * 2e25, Theta: 1.2 - .1*float64(i),
 			ElectronPressure: 1, GasPressure: float64(i + 1), LogTauRoss: float64(i) - 4,
 		}
 		opacity.Scattering[2*i], opacity.Scattering[2*i+1] = 1, 1
@@ -142,6 +144,121 @@ func TestRunMatchesStageComposition(t *testing.T) {
 	if options.Composition.AbundancesPerHydrogen["FE"] != 1e-6 {
 		t.Fatal("run modified the input abundances")
 	}
+
+	t.Run("resume from prepared model and saved profiles", func(t *testing.T) {
+		var modelFile, profileFile bytes.Buffer
+		if err := pfantio.WriteModel(&modelFile, model); err != nil {
+			t.Fatal(err)
+		}
+		if err := pfantio.WriteHydrogenProfile(&profileFile, model, profiles[0].WavelengthsAngstrom, profiles[0].Depth); err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := gofant.ReadPFANTPreparedAtmosphere(gofant.PFANTAtmosphereFiles{
+			Model:       &modelFile,
+			HydrogenMap: strings.NewReader("thalpha 2 3 6562.817 10.199 2442.326\nthgamma 2 5 4340.475 10.199 74.4776\n"),
+			OpenHydrogenProfile: func(name string) (io.ReadCloser, error) {
+				if name != "thalpha" {
+					t.Fatalf("opened an out-of-range profile: %s", name)
+				}
+				return io.NopCloser(&profileFile), nil
+			},
+		}, options.Span)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(prepared.HydrogenProfiles) != 1 {
+			t.Fatalf("got %d saved profiles", len(prepared.HydrogenProfiles))
+		}
+		prepared.Opacity = opacity
+		resumeInputs := inputs
+		resumeInputs.Grid, resumeInputs.LoadOpacity = atmosphere.Grid{}, nil
+		resumeInputs.HydrogenLines = []hydrogen.Transition{{CenterAngstrom: line.CenterAngstrom}}
+		resume := options
+		resume.Target, resume.Prepared = atmosphere.Parameters{}, prepared
+		got, err := resumeInputs.Run(t.Context(), resume)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stage := stageOptions
+		stage.HydrogenProfiles = prepared.HydrogenProfiles
+		want, err := synthesis.CalculateSpectrumRange(prepared.Model, opacity, inputs.Ionization, resume.Span, resume.IntervalWidthAngstrom, stage)
+		if err != nil || !reflect.DeepEqual(got.Spectrum, want) {
+			t.Fatalf("saved-input run differs from standalone synthesis: %v", err)
+		}
+		resume.PFANTOutput = gofant.PFANTOutputMetadata{PlotScaleX: 5, PlotScaleY: 1}
+		var progress bytes.Buffer
+		resume.Progress = func(completed, total int) error {
+			return pfantio.WriteProgress(&progress, completed, total)
+		}
+		var output bytes.Buffer
+		if err := resumeInputs.WritePFANTSpectrumFiles(t.Context(), resume, gofant.PFANTSpectrumOutput{
+			Writers: pfantio.SpectrumFileWriters{Line: &output},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if want := "   0/   4\n   1/   4\n   2/   4\n   3/   4\n   4/   4\n"; progress.String() != want {
+			t.Errorf("unexpected progress snapshots: %q", progress.String())
+		}
+		header, _, _ := strings.Cut(output.String(), "\n")
+		if len(header) != 210 || strings.TrimSpace(header[165:180]) != "5.00000" || strings.TrimSpace(header[180:195]) != "1.00000" {
+			t.Fatalf("saved-input spectrum did not use the imported plot scales: %q", header)
+		}
+		legacy, err := pfantio.ReadLegacySpectrum(&output)
+		if err != nil || legacy.LogGravityCGS != 1.55 {
+			t.Fatalf("saved-input spectrum did not use model gravity: %g, %v", legacy.LogGravityCGS, err)
+		}
+	})
+
+	t.Run("quadratic microturbulence and hydrogen abundance divisor", func(t *testing.T) {
+		custom := options
+		custom.Broadening = nil
+		custom.MicroturbulenceLogTau = []float64{-5, -2, 1}
+		custom.MicroturbulenceKMS = []float64{.5, 1.5, 3}
+		custom.QuadraticMicroturbulence = true
+		custom.HydrogenAbundanceDivisor = 11.7
+		metallicity := -1.7
+		custom.HydrogenMetallicityDex = &metallicity
+		velocities, err := hydrogen.SampleMicroturbulence(model, custom.MicroturbulenceLogTau, custom.MicroturbulenceKMS, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hydrogenModel := model
+		hydrogenModel.FeH = metallicity
+		profiles, err := hydrogen.CalculateProfiles(hydrogenModel, inputs.Ionization, []hydrogen.Transition{line},
+			hydrogen.ProfileOptions{MicroturbulenceKMS: velocities, AbundanceDivisor: 11.7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stage := stageOptions
+		atomicStage := *stage.Atomic
+		atomicStage.MicroturbulenceKMS = velocities
+		stage.Atomic = &atomicStage
+		stage.HydrogenProfiles = profiles
+		want, err := synthesis.CalculateSpectrumRange(model, opacity, inputs.Ionization, custom.Span, custom.IntervalWidthAngstrom, stage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := inputs.Run(t.Context(), custom)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Spectrum, want) {
+			t.Fatal("pipeline did not match the nondefault hydrogen and atomic stage settings")
+		}
+	})
+
+	t.Run("models-only grid", func(t *testing.T) {
+		modelInputs, modelOptions := inputs, options
+		modelInputs.LoadOpacity = nil
+		modelOptions.Continuum.DisableMARCSScattering = true
+		result, err := modelInputs.Run(t.Context(), modelOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Equal(result.Spectrum.Continuum, got.Spectrum.Continuum) {
+			t.Fatal("disabling MARCS scattering did not change the continuum")
+		}
+	})
 
 	options.Broadening.FluxPerAngstrom = true
 	t.Run("per angstrom", func(t *testing.T) {

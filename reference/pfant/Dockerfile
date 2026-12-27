@@ -8,7 +8,7 @@ WORKDIR /reference
 COPY select-atomic.awk ./
 RUN set -eu; \
     base=https://raw.githubusercontent.com/trevisanj/PFANT/49f397fa38a3e2917e4167a387bb716bd089638d; \
-    for name in pfantlib.f90 innewmarcs.f90 hydro2.f90 pfant.f90 nulbad.f90; do \
+    for name in pfantlib.f90 innewmarcs.f90 hydro2.f90 pfant.f90 nulbad.f90 _convmol.f90; do \
         curl -fsSL "$base/fortran/$name" -o "$name"; \
     done; \
     for name in absoru2.dat hmap.dat partit.dat; do \
@@ -22,6 +22,7 @@ RUN set -eu; \
     echo 'd29291f655f0567de1754830fe88f16d4f4bc3d9ec1156baa6d2aef2d0dfa276  hydro2.f90' | sha256sum -c -; \
     echo '149e96724b0f09fc3e876d0e1614ec0d843856a3ab713ad7d71bb597424df72f  pfant.f90' | sha256sum -c -; \
     echo '5093e38e58867282e0ab94f32be6579a76a4cd6de451289fd8ae5eb39252b45f  nulbad.f90' | sha256sum -c -; \
+    echo 'd5e1079cb73ae41a226cdae33e9af4537882505661081143876140e655829721  _convmol.f90' | sha256sum -c -; \
     echo 'da954caa7b7e8ab6105787f5a79f6e50208396fdb280cbf1346416307be45088  absoru2.dat' | sha256sum -c -; \
     echo 'ef8974aebc019948e9ae32399c28bba3f7709b187244633cf11f2edb4ed7ccac  hmap.dat' | sha256sum -c -; \
     echo 'af94572da4f17f0200eace56f64e09ba13fc84b0820a3bb391cbc4b88d0cf1cb  partit.dat' | sha256sum -c -; \
@@ -34,7 +35,8 @@ RUN set -eu; \
     gfortran-12 -std=legacy -O0 -ffp-contract=off -fconvert=little-endian -c pfantlib.f90; \
     for name in innewmarcs hydro2 pfant nulbad; do \
         gfortran-12 -std=legacy -O0 -ffp-contract=off -fconvert=little-endian "$name.f90" pfantlib.o -o "$name"; \
-    done
+    done; \
+    gfortran-12 -std=legacy -O0 -ffp-contract=off -fconvert=little-endian _convmol.f90 pfantlib.o -o convmol
 
 COPY select-molecular.awk ./
 RUN set -eu; \

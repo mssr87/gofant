@@ -25,6 +25,20 @@ const (
 	modTitleSize  = 20
 )
 
+// ReadModel reads the first record of a PFANT modeles.mod file, like the
+// standalone PFANT stages. Use ReadModelGrid for all records of a grid.
+func ReadModel(r io.Reader) (atmosphere.Model, error) {
+	var record [modRecordSize]byte
+	if _, err := io.ReadFull(r, record[:]); err != nil {
+		return atmosphere.Model{}, fmt.Errorf("read .mod model: %w", err)
+	}
+	count := binary.LittleEndian.Uint32(record[:4])
+	if count == 0 || count > modMaxLayers {
+		return atmosphere.Model{}, fmt.Errorf(".mod model has invalid layer count %d", count)
+	}
+	return decodeModelRecord(record[:], int(count)), nil
+}
+
 // ReadModelGrid reads little-endian PFANT .mod grid records in file order.
 // The caller owns the reader and the returned models.
 func ReadModelGrid(r io.Reader) ([]atmosphere.Model, error) {

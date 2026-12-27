@@ -29,4 +29,5 @@ cd "$root"
 GOFANT_PFANT_ARCTURUS="$work/baseline" GOFANT_PFANT_HANDOFF_GRID="$grid" GOFANT_PFANT_HANDOFF_OUTPUT="$work/go-input" \
     go test -count=1 -v ./pfantio -run '^TestArcturusHAlphaHandoffInputs$'
 GOFANT_PFANT_ARCTURUS="$work/baseline" GOFANT_PFANT_GO_INPUT="$work/go-input" \
-    go test -count=1 -v ./synthesis -run '^TestArcturusSpectrumReference$'
+    go test -count=1 -v ./synthesis -run '^TestArcturus(Spectrum|ContinuumModes|AutoDissociation)Reference$'
+GOFANT_PFANT_ARCTURUS="$work/baseline" go test -count=1 -v . -run '^TestArcturusPreparedReference$'

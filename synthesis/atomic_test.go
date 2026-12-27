@@ -67,6 +67,12 @@ func TestCalculateSpectrumOverlappingAtomicLines(t *testing.T) {
 		blend.Normalized[0] != 1 || blend.Normalized[len(blend.Normalized)-1] != 1 {
 		t.Fatal("summing atomic lines changed the continuum outside their wings")
 	}
+	override := 0.0
+	options.Atomic.WingRadiusOverrideAngstrom = &override
+	narrow := calculate(neutral)
+	if narrow.Normalized[center] != first.Normalized[center] || narrow.Normalized[center+1] != 1 || first.Normalized[center+1] == 1 {
+		t.Fatal("explicit zero radius did not preserve the center and remove the wings")
+	}
 	options.Atomic.Transitions = []atomic.Transition{{Element: "O", IonizationStage: 1, WavelengthAngstrom: 6552}}
 	if _, err := synthesis.CalculateSpectrum(model, opacity, ionization, interval, options); err == nil {
 		t.Fatal("expected an error without the data needed for oxygen")

@@ -22,7 +22,7 @@ func TestInnewmarcsLocalReference(t *testing.T) {
 	if root == "" {
 		t.Skip("run reference/innewmarcs/check-local.sh for the local MARCS grid comparison")
 	}
-	checkInnewmarcsReference(t, root, referenceCase{name: "solar"}, referenceCase{name: "off-grid"})
+	checkInnewmarcsReference(t, root, referenceCase{name: "solar", ascii: true}, referenceCase{name: "off-grid", ascii: true})
 }
 
 func TestInnewmarcsBundledReference(t *testing.T) {
@@ -36,6 +36,7 @@ func TestInnewmarcsBundledReference(t *testing.T) {
 type referenceCase struct {
 	name    string
 	outside bool
+	ascii   bool
 }
 
 func checkInnewmarcsReference(t *testing.T, root string, cases ...referenceCase) {
@@ -76,10 +77,22 @@ func checkInnewmarcsReference(t *testing.T, root string, cases ...referenceCase)
 				t.Errorf("model indices = %v, Fortran after index conversion = %v", selection.Indices, wantIndices)
 			}
 			var got bytes.Buffer
+			if err := WriteInnewmarcsExplanation(&got, selection, "../grid.mod", "modeles.mod"); err != nil {
+				t.Fatal(err)
+			}
+			assertReferenceBytes(t, dir, "innewmarcs_explain.txt", got.Bytes())
+			got.Reset()
 			if err := WriteModel(&got, model); err != nil {
 				t.Fatal(err)
 			}
 			assertReferenceBytes(t, dir, "modeles.mod", got.Bytes())
+			if tc.ascii {
+				got.Reset()
+				if err := WriteModelASC(&got, model); err != nil {
+					t.Fatal(err)
+				}
+				assertReferenceBytes(t, dir, "modeles.asc", got.Bytes())
+			}
 		})
 	}
 }

@@ -94,9 +94,10 @@ intent has yet to be verified.
 PFANT applies the model's alpha enhancement to the loaded abundances in
 place each time `hydro2` runs a line. GoFANT applies it to local weights
 derived from the original table, so one prepared density profile can serve
-multiple lines with the same composition. GoFANT uses the model's
-metallicity for the equilibrium calculation. PFANT reads that value from
-`main.dat` and can accept a different metallicity from the model header.
+multiple lines with the same composition. By default GoFANT uses the
+model's metallicity for equilibrium. The SDK's `main.dat` adapter sets
+the independent hydro2 metallicity, which callers can also supply
+directly for a prepared model.
 GoFANT also keeps the pinned helium cutoff's dependency on the preceding
 layer within a calculation. Each Go line matches its fresh Fortran reference
 with alpha enhancement enabled. The second line in a single Fortran process
@@ -105,9 +106,10 @@ differs from the fresh run because Fortran applies the adjustment again.
 
 ## Write hydrogen profile headers from the atmosphere
 
-GoFANT uses the supplied atmosphere for the effective temperature, gravity,
-and metallicity in the profile header. PFANT takes those three fields from
-`main.dat`. The pinned synthesis reader uses the header as descriptive text
+GoFANT defaults to the atmosphere's effective temperature, gravity, and
+metallicity. Use `pfantio.WriteHydrogenProfileWithParameters` to print
+the parameters from `main.dat` as PFANT does. The pinned synthesis reader
+uses the header as descriptive text
 and reads the layer count, wavelengths, and depths from subsequent records.
 [PFANT profile writer](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L650-L661) · [PFANT synthesis reader](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L5089-L5101)
 

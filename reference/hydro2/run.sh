@@ -39,7 +39,7 @@ $metallicity
 flux
 3900 6600 100
 MAIN
-    /reference/hydro2 --kik "${quadrature:-0}" --interp "${interpolation:-1}" --kq "${theory:-1}" --amores "${resonance:-T}" --fn_absoru2 "../$table" > original.log 2>&1 || {
+    /reference/hydro2 --kik "${quadrature:-0}" --interp "${interpolation:-1}" --zph "${abundance_divisor:-12}" --kq "${theory:-1}" --amores "${resonance:-T}" --fn_absoru2 "../$table" > original.log 2>&1 || {
         cat original.log >&2
         exit 1
     }
@@ -47,7 +47,7 @@ MAIN
         line=${transition%% *}
         mv "$line" "$line.original"
     done
-    /reference/traced --kik "${quadrature:-0}" --interp "${interpolation:-1}" --kq "${theory:-1}" --amores "${resonance:-T}" --fn_absoru2 "../$table" > trace.log 2>&1 || {
+    /reference/traced --kik "${quadrature:-0}" --interp "${interpolation:-1}" --zph "${abundance_divisor:-12}" --kq "${theory:-1}" --amores "${resonance:-T}" --fn_absoru2 "../$table" > trace.log 2>&1 || {
         cat trace.log >&2
         exit 1
     }
@@ -68,6 +68,10 @@ varying='901
 2
 -10 5
 0.5 2.375'
+quadratic='901
+3
+-10 -3 5
+0.5 2 2.375'
 
 run_case thalpha modeles.mod "$sun" 0 absoru2.dat 1 "$alpha"
 run_case thgamma modeles.mod "$sun" 0 absoru2.dat 1 "$gamma"
@@ -81,10 +85,8 @@ theory=0 run_case griem modeles.mod "$sun" 0 absoru2.dat 1 "$alpha" "$gamma"
 theory=0 resonance=F run_case griem-doppler modeles.mod "$sun" 0 absoru2.dat 1 "$alpha" "$gamma"
 disk='F 1' run_case flux6 modeles.mod "$sun" 0 absoru2.dat 1 "$alpha"
 disk='F 1' quadrature=1 run_case flux26 modeles.mod "$sun" 0 absoru2.dat 1 "$alpha"
-disk='T 0.5' interpolation=2 run_case flux-angle modeles.mod "$sun" 0 absoru2.dat '901
-3
--10 -3 5
-0.5 2 2.375' "$alpha"
+disk='T 0.5' interpolation=2 run_case flux-angle modeles.mod "$sun" 0 absoru2.dat "$quadratic" "$alpha"
+interpolation=2 abundance_divisor=11.7 run_case quadratic-divisor modeles.mod "$sun" 0 absoru2.dat "$quadratic" "$alpha"
 run_case balmer modeles.mod "$sun" 0 absoru2.dat 1 "$beta" "$delta" "$epsilon"
 tar --mtime=@0 -cf - modeles.mod metal-poor.mod absoru2.dat enhanced.dat \
     */thalpha */thgamma balmer/thbeta balmer/thdelta balmer/thepsilon \

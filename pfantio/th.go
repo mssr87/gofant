@@ -98,6 +98,13 @@ func ReadHydrogenProfile(r io.Reader, layers int) (wavelengthsAngstrom, depth []
 // The header uses the model's metadata. Depth values are dimensionless
 // and stored layer-major with wavelength varying fastest.
 func WriteHydrogenProfile(w io.Writer, model atmosphere.Model, wavelengthsAngstrom, depth []float64) error {
+	return WriteHydrogenProfileWithParameters(w, model, model.Parameters, wavelengthsAngstrom, depth)
+}
+
+// WriteHydrogenProfileWithParameters uses the stellar parameters from
+// main.dat for the profile header and the supplied model for its title,
+// helium abundance, and layer count, as hydro2 does.
+func WriteHydrogenProfileWithParameters(w io.Writer, model atmosphere.Model, parameters atmosphere.Parameters, wavelengthsAngstrom, depth []float64) error {
 	layers, waves := len(model.Layers), len(wavelengthsAngstrom)
 	if layers == 0 || layers > modMaxLayers || waves == 0 || waves > thMaxWavelengths || len(depth) != layers*waves {
 		return fmt.Errorf("invalid .th dimensions for %d layers and %d wavelengths", layers, waves)
@@ -111,10 +118,10 @@ func WriteHydrogenProfile(w io.Writer, model atmosphere.Model, wavelengthsAngstr
 	out.WriteByte(' ')
 	out.WriteString(model.Title)
 	out.WriteString(strings.Repeat(" ", modTitleSize-len(model.Title)+2))
-	if err := writeTHFixed(&out, model.TemperatureK, 6, 0); err != nil {
+	if err := writeTHFixed(&out, parameters.TemperatureK, 6, 0); err != nil {
 		return fmt.Errorf(".th effective temperature: %w", err)
 	}
-	for i, value := range [...]float64{model.LogGravityCGS, model.FeH, model.HeliumAbundance} {
+	for i, value := range [...]float64{parameters.LogGravityCGS, parameters.FeH, model.HeliumAbundance} {
 		out.WriteByte(' ')
 		if err := writeTHFixed(&out, value, 6, 2); err != nil {
 			return fmt.Errorf(".th model metadata field %d: %w", i+2, err)

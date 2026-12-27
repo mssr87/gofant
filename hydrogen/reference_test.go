@@ -149,7 +149,7 @@ func TestHydrogenReference(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"flux6", "flux26", "flux-angle", "balmer"} {
+	for _, name := range []string{"flux6", "flux26", "flux-angle", "quadratic-divisor", "balmer"} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(root, name)
 			config, err := pfantio.ReadHydrogenConfig(openReference(t, filepath.Join(dir, "main.dat")))
@@ -172,8 +172,12 @@ func TestHydrogenReference(t *testing.T) {
 				transitions[i] = Transition{row.LowerLevel, row.UpperLevel, row.CenterAngstrom, row.ExcitationEV, row.C1}
 			}
 			fluxOptions := FluxOptions{ExtendedQuadrature: name == "flux26", UseDiskPosition: config.UseDiskPosition, Mu: config.Mu}
+			profileOptions := ProfileOptions{MicroturbulenceKMS: config.MicroturbulenceKMS}
+			if name == "quadratic-divisor" {
+				profileOptions.AbundanceDivisor = 11.7
+			}
 			profiles, diagnostics, err := CalculateProfilesWithFlux(models[0], table, transitions,
-				ProfileOptions{MicroturbulenceKMS: config.MicroturbulenceKMS}, fluxOptions)
+				profileOptions, fluxOptions)
 			if err != nil {
 				t.Fatal(err)
 			}

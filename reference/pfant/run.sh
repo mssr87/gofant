@@ -174,8 +174,53 @@ MAIN
             mv blocks.trace "$mode/"
             rm -f flux.spec flux.cont flux.norm continuum.trace hydrogen.trace atomic.trace molecular.trace
         done
+        mkdir continuum-modes
+        for mode in default calculated absorption scattering tabulated combined calculated-absorption; do
+            case "$mode" in
+                default) set -- --opa T --abs F --sca T --absoru T ;;
+                calculated) set -- --opa F --abs T --sca T --absoru T ;;
+                absorption) set -- --opa T --abs T --sca F --absoru F ;;
+                # The Arcturus atmosphere is deep enough for scattering alone in the UV.
+                scattering) set -- --opa T --abs F --sca T --absoru F --llzero 2000 --llfin 2002 ;;
+                tabulated) set -- --opa T --abs T --sca T --absoru F ;;
+                combined) set -- --opa T --abs T --sca T --absoru T ;;
+                calculated-absorption) set -- --opa T --abs T --sca F --absoru T ;;
+            esac
+            run "$mode-continuum.log" /reference/pfant "$@" --no_atoms T --no_molecules T --no_h T
+            mkdir "continuum-modes/$mode"
+            mv flux.spec flux.cont flux.norm "continuum-modes/$mode/"
+        done
+        mkdir auto-dissoc
+        run auto-dissoc.log /reference/pfant --opa T --abs F --sca T --absoru T \
+            --no_atoms F --no_molecules F --no_h T --llzero 5155 --llfin 5200 \
+            --fn_dissoc auto-dissoc/missing.dat
+        mv auto-dissoc.dat flux.spec flux.cont flux.norm auto-dissoc/
+        mkdir mollist
+        cp /reference/MgH.dat 'mollist/extra MgH.dat'
+        printf '  # Combined molecular catalogs\n\nmolecules.dat\n mollist/extra MgH.dat\n' > mollist/mollist.dat
+        run mollist.log /reference/pfant --opa T --abs F --sca T --absoru T \
+            --no_atoms F --no_molecules F --no_h T --llzero 5155 --llfin 5200 \
+            --fn_dissoc auto-dissoc/auto-dissoc.dat --fn_mollist mollist/mollist.dat --fn_molecules unused.dat
+        mv flux.spec flux.cont flux.norm mollist/
+        mkdir atomic-wing
+        run atomic-wing.log /reference/pfant --opa T --abs F --sca T --absoru T \
+            --no_atoms F --no_molecules T --no_h T --llzero 5155 --llfin 5200 \
+            --fn_dissoc auto-dissoc/auto-dissoc.dat --zinf 0.01
+        mv flux.spec flux.cont flux.norm atomic-wing/
+        mkdir convmol resume
+        for format in 0 1; do
+            run "convmol-$format.log" /reference/convmol --llzero 5155 --llfin 5160 \
+                --out_type "$format" --fn_out "convmol/$format.txt" --fn_dissoc auto-dissoc/auto-dissoc.dat
+        done
+        sed -e 's/-0.54 0.0784/-1.70 0.0784/' -e 's/0.02 5.0 1.0 0.12/0.02 2*1.0 0.12/' \
+            -e 's/^6059.0 6065.0 10.0$/6559.0 6565.0 10.0/' main.dat > resume/main.dat
+        mv Halpha Halpha.original
+        run hydro2-resume.log /reference/hydro2 --fn_main resume/main.dat
+        run pfant-resume.log /reference/pfant --fn_main resume/main.dat --fn_dissoc auto-dissoc/auto-dissoc.dat
+        mv Halpha flux.spec flux.cont flux.norm progress.txt resume/
+        mv Halpha.original Halpha
         tar --mtime=@0 -cf - main.dat hmap.dat modeles.mod modeles.opa Halpha \
-            absoru2.dat abonds.dat dissoc.dat partit.dat atoms.dat molecules.dat stock halpha-window
+            absoru2.dat abonds.dat dissoc.dat partit.dat atoms.dat molecules.dat stock halpha-window continuum-modes auto-dissoc mollist atomic-wing convmol resume
         ;;
     hybrid)
         cp /input/main.dat /input/hmap.dat /input/modeles.mod /input/modeles.opa /input/Halpha .
