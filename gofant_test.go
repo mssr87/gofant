@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/mssr87/gofant"
 	"github.com/mssr87/gofant/atmosphere"
@@ -144,6 +145,87 @@ func TestRunMatchesStageComposition(t *testing.T) {
 	if options.Composition.AbundancesPerHydrogen["FE"] != 1e-6 {
 		t.Fatal("run modified the input abundances")
 	}
+
+	t.Run("batch shares inputs and delivers in order", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			batchInputs := inputs
+			batchInputs.LoadOpacity = func(int) (atmosphere.Opacity, error) { return opacity, nil }
+			runs := []gofant.RunOptions{options, options, options}
+			runs[0].Workers, runs[1].Workers, runs[2].Workers = 0, 1, 0
+			runs[1].Span.StartAngstrom++
+			runs[2].Span.EndAngstrom--
+			var want []gofant.Result
+			for _, run := range runs {
+				result, err := batchInputs.Run(t.Context(), run)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = append(want, result)
+			}
+
+			secondStarted, thirdStarted := make(chan struct{}), make(chan struct{})
+			runs[0].Progress = func(completed, _ int) error {
+				if completed == 0 {
+					<-secondStarted
+				}
+				return nil
+			}
+			runs[1].Progress = func(completed, _ int) error {
+				if completed == 0 {
+					close(secondStarted)
+				}
+				return nil
+			}
+			runs[2].Progress = func(completed, _ int) error {
+				if completed == 0 {
+					close(thirdStarted)
+				}
+				return nil
+			}
+			next := 0
+			err := batchInputs.RunBatch(t.Context(), runs, gofant.BatchOptions{Workers: 5, ConcurrentTargets: 2},
+				func(i int, got gofant.Result) error {
+					if i != next || !reflect.DeepEqual(got, want[i]) {
+						t.Errorf("unexpected result or delivery order for target %d", i)
+					}
+					next++
+					if i == 0 {
+						synctest.Wait()
+						select {
+						case <-thirdStarted:
+							t.Error("third target started before a slot was released")
+						default:
+						}
+					}
+					return nil
+				})
+			if err != nil || next != len(runs) {
+				t.Fatalf("batch delivered %d results, error %v", next, err)
+			}
+
+			stop := errors.New("stop collecting spectra")
+			runs[0].Progress, runs[1].Progress, runs[2].Progress = nil, nil, nil
+			err = batchInputs.RunBatch(t.Context(), runs, gofant.BatchOptions{Workers: 3}, func(i int, _ gofant.Result) error {
+				if i != 0 {
+					t.Errorf("delivered target %d after the callback failed", i)
+				}
+				return stop
+			})
+			if !errors.Is(err, stop) {
+				t.Fatalf("got %v, want callback error", err)
+			}
+
+			runs[1].Workers = -1
+			var emitted []int
+			err = batchInputs.RunBatch(t.Context(), runs, gofant.BatchOptions{Workers: 3}, func(i int, _ gofant.Result) error {
+				emitted = append(emitted, i)
+				return nil
+			})
+			if err == nil || !strings.Contains(err.Error(), "target 1") || !slices.Equal(emitted, []int{0}) {
+				t.Fatalf("got %v after delivering %v, want target 1 error after target 0", err, emitted)
+			}
+		})
+	})
 
 	t.Run("resume from prepared model and saved profiles", func(t *testing.T) {
 		var modelFile, profileFile bytes.Buffer
@@ -378,5 +460,12 @@ func TestRunCanceled(t *testing.T) {
 	_, err := inputs.Run(ctx, gofant.RunOptions{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want context.Canceled", err)
+	}
+	err = inputs.RunBatch(ctx, []gofant.RunOptions{{}}, gofant.BatchOptions{}, func(int, gofant.Result) error {
+		t.Fatal("canceled batch emitted a result")
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("batch got %v, want context.Canceled", err)
 	}
 }

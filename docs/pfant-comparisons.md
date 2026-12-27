@@ -401,6 +401,81 @@ alone reduced the four-target batch time by 6.5%. The concurrent
 loader reduced its own wall time by 34%, with an observed 12 MiB
 increase in peak RSS.
 
+## Single-spectrum ARM64 line-profile experiment
+
+We benchmarked a prototype that specialized Go 1.27's ARM64
+exponential for the negative arguments common in Doppler and Voigt
+profiles. GoFANT uses the standard library exponential on all
+architectures. Keeping the prototype would require maintaining
+a copy of the Go approximation and carrying its license notice.
+
+For one 6400–6650 Å spectrum at 0.02 Å spacing, the timed workflow
+includes atmosphere and opacity interpolation, hydrogen profiles,
+synthesis in 25 intervals, and Gaussian broadening. It uses the
+bundled Arcturus composition for a 5777 K, log g 4.44, solar-metallicity
+atmosphere. Input loading is outside the timer. These are medians of
+seven warm runs per setting on an Apple M2 with Go 1.27.5.
+
+| Workers | Standard exponential | ARM64 prototype | Wall time saved |
+| ---: | ---: | ---: | ---: |
+| 1 | 970 ms | 767 ms | 21% |
+| 4 | 299 ms | 237 ms | 21% |
+| 8 | 232 ms | 183 ms | 21% |
+
+The prototype produced byte-identical raw and broadened wavelength,
+flux, continuum, and normalized arrays for four targets in both
+the 20 Å and 250 Å windows.
+
+Use the local inputs described in the batch benchmark below to repeat
+the timing with the standard exponential.
+
+```sh
+GOFANT_LOCAL_MOO=/path/to/grid.moo GOFANT_PFANT_INPUT_DIR=/path/to/arcturus-inputs \
+  go test . -run '^$' -bench '^BenchmarkRunWideSpectrum$' -cpu 8 -benchtime 1x -count 7
+```
+
+## In-memory SDK batch scheduling
+
+`Inputs.RunBatch` shares one worker budget across targets and their
+wavelength intervals. The GoFANT timings include atmosphere
+and opacity interpolation, hydrogen profiles, spectral synthesis, and
+Gaussian broadening. Each batch repeats four stellar targets four times
+using the pinned Arcturus composition, full catalogs, and the local
+520-model MARCS opacity grid. Synthesis uses 0.02 Å samples and 10 Å
+intervals. Broadening uses 0.04 Å samples and a 0.3 Å FWHM.
+
+Wall times are medians of three warm batches per setting on an Apple M2
+with Go 1.27.5 and four Go scheduler threads. The timer starts after
+input loading. Peak RSS includes input loading and the three batches.
+Checksums over the full-precision wavelengths and all three flux
+columns, both raw and broadened, agreed across worker settings for
+each window.
+
+| Total workers | Targets in flight | 20 Å wall time | Peak RSS | 250 Å wall time | Peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1.395 s | 159 MiB | 15.298 s | 157 MiB |
+| 4 | 1 | 0.809 s | 157 MiB | 4.807 s | 175 MiB |
+| 4 | 2 | 0.429 s | 174 MiB | 4.401 s | 198 MiB |
+| 4 | 4 | 0.385 s | 221 MiB | 4.267 s | 225 MiB |
+
+At four workers, overlapping four targets delivered 2.10× the
+throughput on the 20 Å window and 1.13× on the 250 Å window compared
+with running one target at a time. The 250 Å window already has
+25 intervals per target and keeps more workers busy within each
+spectrum. Two concurrent targets saved most of the elapsed time
+with lower peak memory in both windows.
+
+To repeat the wall-time and allocation comparison, use the local MARCS
+grid and a directory containing Arcturus's `main.dat` and pinned PFANT's
+common run files (`absoru2.dat`, `hmap.dat`, `partit.dat`, `abonds.dat`,
+`atoms.dat`, and `molecules.dat`). The runs use the built-in
+dissociation template.
+
+```sh
+GOFANT_LOCAL_MOO=/path/to/grid.moo GOFANT_PFANT_INPUT_DIR=/path/to/arcturus-inputs \
+  go test . -run '^$' -bench '^BenchmarkRunBatch$' -cpu 4 -benchtime 3x
+```
+
 ## Remote MARCS grid access
 
 One run against the published 520-model MARCS v1.0.0 grid compared

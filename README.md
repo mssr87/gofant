@@ -5,8 +5,9 @@ A modern Go reimplementation of PFANT for efficient, parallel stellar spectral s
 
 GoFANT covers the workflow from MARCS atmosphere models to broadened
 spectra. Use the [pipeline API](docs/usage.md#run-the-full-pipeline) to
-generate a spectrum from a target and prepared inputs. Each stage is also
-available as a Go package.
+generate a spectrum from a target and prepared inputs, or
+[run a batch](docs/usage.md#run-a-batch-of-targets) with one worker budget
+shared across targets. Each stage is also available as a Go package.
 
 | PFANT stage | Go package | What it does |
 | --- | --- | --- |

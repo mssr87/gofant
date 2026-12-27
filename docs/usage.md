@@ -3,6 +3,7 @@
 Run the full pipeline in memory or use the SDK stages individually.
 
 - [Run the full pipeline](#run-the-full-pipeline)
+- [Run a batch of targets](#run-a-batch-of-targets)
 - [Interpolate a MARCS atmosphere](#load-a-pfant-grid)
 - [Calculate hydrogen line profiles](#calculate-a-hydrogen-line-profile)
 - [Synthesize spectra](#calculate-a-continuum-spectrum) and [write PFANT files](#write-pfant-spectrum-files)
@@ -157,6 +158,36 @@ sets the Gaussian width to 0.3 Å.
 
 For local inputs in your own Go program, pass open files to the same SDK
 readers. See [Load a PFANT grid](#load-a-pfant-grid) for the local grid setup.
+
+## Run a batch of targets
+
+Use `inputs.RunBatch` when several spectra share a grid and catalogs.
+Pass one `gofant.RunOptions` per spectrum. You can vary the atmosphere
+target, composition, and wavelength span for each run.
+
+```go
+err := inputs.RunBatch(ctx, runs, gofant.BatchOptions{
+	Workers: 8, ConcurrentTargets: 2,
+}, func(index int, result gofant.Result) error {
+	return saveSpectrum(index, result)
+})
+```
+
+This runs up to two targets at a time and assigns up to four stage
+workers to each target. Set `RunOptions.Workers` to zero to use the
+assigned share, or give a positive value to cap that run further.
+Set `ConcurrentTargets` to one to give each spectrum the whole budget
+in turn. This is useful for a wide spectrum with many intervals, or to
+limit peak memory. Leaving `ConcurrentTargets` at zero allows up to one
+target per worker, which can keep more cores busy when each target has
+only a few wavelength intervals. The zero-value batch options run
+targets serially.
+
+The callback receives complete spectra in input order. Save or consume
+each result there to avoid keeping the whole batch in memory. Errors
+stop delivery, and earlier delivered results remain available. When
+running multiple targets, use an opacity loader and progress callbacks
+that support concurrent calls. The result callback itself runs serially.
 
 ## Interpolate a model
 
