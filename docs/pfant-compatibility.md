@@ -1,8 +1,10 @@
 # PFANT compatibility decisions
 
 These decisions use PFANT commit `49f397fa38a3e2917e4167a387bb716bd089638d` as
-the reference. The [reference tests](../reference/innewmarcs/README.md) record
-the fixtures and observed outputs.
+the reference. The [atmosphere](../reference/innewmarcs/README.md),
+[hydrogen](../reference/hydro2/README.md), and
+[synthesis](../reference/pfant/README.md) reference tests record the fixtures
+and observed outputs.
 
 ## Match layers by stored optical depth
 
@@ -87,7 +89,7 @@ Reusing the original upper-level value for every layer changed the computed
 Stark profiles from the second layer onward in both solar reference lines.
 The resulting dependency belongs to the pinned implementation. Its physical
 intent has yet to be verified.
-[PFANT Stark regime formula](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L989-L1004) · [Doppler width assignment](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L1345-L1354) · [Solar hydrogen reference](../reference/hydro2/README.md)
+[PFANT Stark regime formula](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L989-L1004) · [Doppler width assignment](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L1345-L1354) · [Solar hydrogen reference](../reference/hydro2/README.md) · [Validation issue #8](https://github.com/mssr87/gofant/issues/8)
 
 ## Prepare hydrogen equilibrium once per atmosphere
 
@@ -98,11 +100,30 @@ multiple lines with the same composition. By default GoFANT uses the
 model's metallicity for equilibrium. The SDK's `main.dat` adapter sets
 the independent hydro2 metallicity, which callers can also supply
 directly for a prepared model.
-GoFANT also keeps the pinned helium cutoff's dependency on the preceding
-layer within a calculation. Each Go line matches its fresh Fortran reference
+
+Each Go line matches its fresh Fortran reference
 with alpha enhancement enabled. The second line in a single Fortran process
 differs from the fresh run because Fortran applies the adjustment again.
-[PFANT abundance preparation](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L705-L748) · [PFANT ionization cutoffs](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L6835-L6875) · [Hydrogen reference](../reference/hydro2/README.md)
+[PFANT abundance preparation](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L692-L734) · [Hydrogen reference](../reference/hydro2/README.md) · [Validation issue #9](https://github.com/mssr87/gofant/issues/9)
+
+## Preserve the preceding-layer helium cutoff in hydro2
+
+PFANT's hydrogen ionization cutoff in `hydro2` checks the helium slot
+before updating helium for that layer. GoFANT preserves the dependency
+on the preceding layer. The pinned source questions whether the test
+should use the current species index. The validation issue tracks the
+effect on neutral hydrogen and the line profiles.
+[PFANT ionization cutoffs](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L6814-L6850) · [Validation issue #11](https://github.com/mssr87/gofant/issues/11)
+
+## Preserve the hydro2 flux diagnostic quadrature
+
+The 26-point `hydro2` diagnostic samples optical depth 12.0 between
+1.8 and 2.2. PFANT's synthesis quadrature uses 2.0 at the corresponding
+point. Near the surface the tables also differ at 0.20 and 0.15.
+GoFANT preserves both tables in their respective routines. The `hydro2`
+table affects its optional flux diagnostic. Hydrogen optical-depth
+profiles are computed separately.
+[Hydro2 quadrature](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/hydro2.f90#L1880-L1919) · [PFANT synthesis quadrature](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L2131-L2145) · [Validation issue #10](https://github.com/mssr87/gofant/issues/10)
 
 ## Write hydrogen profile headers from the atmosphere
 
@@ -129,6 +150,23 @@ uniform spectrum output and the `nulbad` input reader keep the later
 value, following the pinned `nulbad` reader. The solar comparison
 observed different values at shared boundaries with hydrogen absorption.
 [Multi-interval reference](../reference/pfant/README.md#multi-interval-synthesis)
+
+## Preserve hydrogen profile selection at exact interval starts
+
+When a saved hydrogen profile's first wavelength equals a synthesis
+interval's start, PFANT skips that profile for the interval. GoFANT
+preserves this rule. A controlled comparison with shifted interval
+boundaries can measure how much absorption the equality case omits.
+[PFANT profile selection](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfant.f90#L971-L997) · [Validation issue #7](https://github.com/mssr87/gofant/issues/7)
+
+## Report chemical-equilibrium nonconvergence as an error
+
+When the dissociation solver exhausts its iteration budget, PFANT warns
+and continues with its last estimate. GoFANT returns an error so the
+caller knows the equilibrium failed. A reproducible failure on a realistic
+atmosphere would let us measure how much the last estimate changes the
+spectrum and evaluate whether a fallback is useful.
+[PFANT iteration limit](https://github.com/trevisanj/PFANT/blob/49f397fa38a3e2917e4167a387bb716bd089638d/fortran/pfantlib.f90#L8065-L8078) · [Synthesis reference](../reference/pfant/README.md#full-atomic-catalog)
 
 ## Support resampling without Gaussian broadening
 
