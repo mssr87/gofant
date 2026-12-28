@@ -5,15 +5,18 @@ These measurements compare GoFANT with PFANT commit
 Compatibility checks and performance results use specific workloads.
 See [PFANT compatibility decisions](pfant-compatibility.md) for
 documented differences outside these measurements. The results below
-cover several GoFANT revisions and workloads. Each section states where
-its timing begins and ends. The complete workflow is covered in the
-[nulbad comparison](#nulbad-and-the-complete-pipeline) and the
-[catalog loading and line preparation comparison](#concurrent-catalog-loading-and-shared-line-preparation).
+cover several GoFANT revisions and workloads. The benchmark harnesses
+run the current checkout, so use their results for measurements of a
+specific release. The [legacy pipeline comparison](#nulbad-and-the-complete-pipeline)
+includes file handoffs and broadening. The [SDK batch comparison](#in-memory-sdk-batch-scheduling)
+uses in-memory handoffs and excludes catalog startup. The
+[remote opacity cache comparison](#remote-opacity-cache) measures repeated
+grid access over HTTP.
 
 ## Benchmark setup
 
 The stage and raw-spectrum pipeline benchmarks use the 520-model MARCS
-opacity grid and PFANT's bundled Arcturus composition and atmosphere settings. It uses full
+opacity grid and PFANT's bundled Arcturus composition and atmosphere settings. They use full
 atomic and molecular catalogs, disk-integrated flux, H-alpha, and a
 0.02 Å sample step. The 6550–6570 Å window uses three intervals of up to
 8 Å. The 6500–6600 Å window uses ten 10 Å intervals. The grid is staged in
@@ -41,7 +44,7 @@ temporary directories. [Benchmark harness](../reference/pfant/benchmark/compare.
 
 ## `innewmarcs` · Atmosphere interpolation
 
-The current run interpolates one off-grid Arcturus atmosphere and writes
+This benchmark interpolates one off-grid Arcturus atmosphere and writes
 `modeles.mod` and `modeles.opa`. Both files match byte for byte.
 
 | Window (Å) | Engine | Workers | Wall time | Peak RSS | Speedup |
@@ -83,8 +86,9 @@ workload and is reported separately.
 The timed stage reads the prepared atmosphere, opacity, H-alpha profile,
 and complete catalogs. It writes `flux.spec`, `flux.cont`, and
 `flux.norm`. The output files match byte for byte, including the
-samples at shared interval boundaries. In the parallel Go runs, only
-the wavelength intervals use multiple workers.
+samples at shared interval boundaries. These timings precede
+[concurrent catalog loading](#concurrent-catalog-loading-and-shared-line-preparation).
+In the measured parallel Go runs, the wavelength intervals use multiple workers.
 
 | Window (Å) | Engine | Workers | Wall time | Peak RSS | Speedup |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -139,7 +143,9 @@ opacity, hydrogen profile, and all three spectra. GoFANT uses one SDK
 driver process and the same serialized handoffs used by the three PFANT
 executables. Timing the entire workflow includes those handoffs and the
 startup cost of each PFANT process. All six output files match byte for
-byte. GoFANT's four-worker run parallelizes only spectral synthesis.
+byte. In these measurements, GoFANT's four-worker run parallelizes
+spectral synthesis. The current harness also passes the limit to catalog
+loading and hydrogen profile generation, which has one line in this setup.
 
 | Window (Å) | Engine | Workers | Wall time | Peak RSS | Speedup |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -308,7 +314,7 @@ overlaps the stock wavelength window. After resampling to 0.02 Å with a
 values in each of the three broadened files matched exactly. The data
 rows use different decimal formatting. The runnable SDK example uses
 full-precision in-memory handoffs.
-[Pinned Mu Leo inputs](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/mu-leo) · [Runnable example](usage.md#run-the-full-pipeline)
+[Pinned Mu Leo inputs](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data/mu-leo) · [Runnable example](usage.md#run-a-hosted-example)
 
 To isolate the per-angstrom conversion, both implementations started
 from the same two legacy absolute flux files. GoFANT removed the file
@@ -491,10 +497,9 @@ object would transfer about 241 MiB.
 | Off-grid target with eight distinct models | 8 | 3,877,536 | 1.20 s |
 
 The header timing includes the one-byte size and ETag probe. Target
-timings include comparison with local interpolation. This is a
-single network measurement. The header scan dominates startup latency,
-so a compact header index would make the biggest difference for
-remote use.
+timings include comparison with local interpolation. This single network
+measurement predates the compact header index. The command below opens
+the grid by scanning headers unless an index is supplied.
 
 ```sh
 GOFANT_REMOTE_MOO_URL=https://data.mssr87.org/gofant/marcs/grid/barbuy-pfant/v1.0.0/grid.moo \

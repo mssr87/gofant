@@ -57,7 +57,9 @@ files for Arcturus, Mu Leo, and all four solar compositions. PFANT
 credits Paula Coelho for its Arcturus data.
 [Pinned PFANT datasets](https://github.com/trevisanj/PFANT/tree/49f397fa38a3e2917e4167a387bb716bd089638d/data)
 
-For each hosted example version, the manifest's `inputs` map pins the
-shared grid, line catalogs, and tables alongside the star's composition
-tables. Every listed input has a versioned R2 download and checksum.
-[Run the examples](usage.md#run-the-full-pipeline)
+Each `examples/<name>` entry identifies a versioned `main.dat`. Its
+`inputs` map pins versions of the shared grid, line catalogs, and tables
+alongside the star's composition tables. The example code selects
+setup version `v1.0.0`. The manifest includes file checksums for
+verifying downloads separately.
+[Run the examples](usage.md#run-a-hosted-example)

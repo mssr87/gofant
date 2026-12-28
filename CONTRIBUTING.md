@@ -26,23 +26,27 @@ and pushes to `main` run formatting, tests, vet, and the race detector in
 Run the [PFANT reference workflow](.github/workflows/pfant-reference.yml)
 from the repository's Actions tab when checking numerical changes or
 preparing a release. It builds the reference images, checks the hosted
-MARCS grid's SHA-256, and saves comparison logs as a workflow artifact.
+MARCS grid's SHA-256, and saves the setup and comparison logs in the
+`pfant-reference-logs` artifact.
 The regular CI checks run with the checked-in fixtures.
 
 To reproduce the reference checks locally, use Docker and network access
-to build the pinned images. From the repository root:
+to build the pinned images. Run these commands from the repository root.
 
 ```sh
+sh reference/pfant-numerics/generate.sh --check
+sh reference/pfant-numerics/generate-synthesis.sh --check
+sh reference/pfant-numerics/generate-nulbad.sh --check
 sh reference/innewmarcs/check-bundled.sh
-sh reference/hydro2/check-solar.sh
 sh reference/innewmarcs/check-local.sh /path/to/grid.moo
+sh reference/hydro2/check-solar.sh
 sh reference/pfant/check-handoff.sh /path/to/grid.moo
 sh reference/pfant/check-arcturus.sh /path/to/grid.moo
 ```
 
-The last three commands use the MARCS grid described in
-[dataset provenance](docs/datasets.md#marcs-atmosphere-grids). Verify
-its checksum against the dataset manifest before comparing results.
+The commands that take a grid path use the MARCS grid described in
+[dataset provenance](docs/datasets.md#marcs-atmosphere-grids). Verify its
+checksum against the dataset manifest before comparing results.
 See the [numerical fixture guide](reference/pfant-numerics/README.md) to
 check or regenerate the smaller Fortran fixtures.
 

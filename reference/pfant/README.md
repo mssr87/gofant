@@ -53,10 +53,12 @@ normalized flux. All 1,001 values in each spectrum matched at PFANT's
 printed precision. The extra calculation sample sets the interpolation
 endpoint and is omitted from the output.
 
-The synthesis API takes one explicitly selected hydrogen profile. It
-reflects the one-sided profile around its first wavelength and retains
-PFANT's integration bounds from the deepest atmospheric layer. The
-reference covers a single interval and one hydrogen line.
+This case covers one hydrogen profile in a single interval. The
+calculation reflects the one-sided profile around its first wavelength
+and retains PFANT's integration bounds from the deepest atmospheric
+layer. Use `synthesis.CalculateHydrogenSpectrum` for one profile or
+`SpectrumOptions.HydrogenProfiles` with the general synthesis functions
+for several profiles.
 
 ## Go atomic line calculation
 

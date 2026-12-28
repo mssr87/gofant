@@ -3,6 +3,7 @@
 Run the full pipeline in memory or use the SDK stages individually.
 
 - [Run the full pipeline](#run-the-full-pipeline)
+- [Run a hosted example](#run-a-hosted-example)
 - [Run a batch of targets](#run-a-batch-of-targets)
 - [Interpolate a MARCS atmosphere](#load-a-pfant-grid)
 - [Calculate hydrogen line profiles](#calculate-a-hydrogen-line-profile)
@@ -32,10 +33,16 @@ result, err := inputs.Run(ctx, options)
 ```
 
 Here `grid` is an open `*pfantio.MOOGrid`. The loader closes readers
-returned by `openInput`. Return an error matching `fs.ErrNotExist` for
-absent files so the loader can fall back from `mollist.dat` to
-`molecules.dat` or generate the default dissociation table. Use
-`SkipHydrogen`, `SkipAtomic`, and `SkipMolecular` to omit line sources.
+returned by `openInput`. The opener always supplies `main.dat` and
+`absoru2.dat`. By default it also supplies `hmap.dat` for hydrogen,
+`atoms.dat` and `partit.dat` for atomic lines, and `mollist.dat` or
+`molecules.dat` for molecular lines. Atomic or molecular synthesis
+also uses `abonds.dat` and, when available, `dissoc.dat`.
+Return an error matching `fs.ErrNotExist` for absent optional files.
+Without `mollist.dat` the loader opens `molecules.dat`, and without
+`dissoc.dat` it fills the embedded dissociation template from
+`abonds.dat`. Use `SkipHydrogen`, `SkipAtomic`, and `SkipMolecular`
+to omit line sources and their catalogs.
 
 Set the atmosphere target, synthesis wavelength span and interval width,
 and the star's composition in `gofant.RunOptions`. The atmosphere target's
@@ -68,8 +75,9 @@ Pass a `dissoc.dat` reader as the second argument when you have a table.
 The helper uses that table directly. The fallback requires the elements
 in PFANT's template, including its `A` entry, and returns an error if an
 entry is missing. It leaves the abundance offset for synthesis to apply.
-Use `pfantio.ReadAbundancesAndDissociationWithAudit` with an `io.Writer`
-to save PFANT's generated `auto-dissoc.dat`.
+GoFANT embeds the template. Pass an `io.Writer` to
+`pfantio.ReadAbundancesAndDissociationWithAudit` to save the generated
+`auto-dissoc.dat` audit file.
 
 For an existing PFANT run, pass an `io.Reader` for `main.dat` to
 `gofant.ReadPFANTRunOptions`. It reads the stellar parameters, wavelength
@@ -119,7 +127,7 @@ metallicity. Set `HydrogenMetallicityDex` explicitly when building
 options without `main.dat`. Standalone hydrogen calculations expose
 the same setting through `hydrogen.ProfileOptions.MetallicityDex`.
 
-### Process a grid target and broaden the spectrum
+### Spectrum output and broadening
 
 The result contains a raw spectrum and, when requested, a broadened
 spectrum. By default both use unscaled cgs flux or intensity per hertz.
@@ -131,12 +139,13 @@ the output units. The in-memory handoffs retain full precision. For
 comparisons that depend on PFANT file rounding, use the legacy adapters
 and the reference harness.
 
+## Run a hosted example
+
 From the repository root, run any of PFANT's six bundled stellar setups.
-The examples stream their inputs over HTTPS without writing dataset files
-locally. The [dataset manifest](https://data.mssr87.org/gofant/manifest.json)
-pins `main.dat`, the shared inputs, and the composition tables for each
-example. The examples open the hosted MARCS grid by HTTP range using its
-header index.
+The examples fetch inputs over HTTPS and print a spectrum summary to
+standard output. The versioned example entries pin `main.dat`, the
+shared inputs, and the composition tables. Each run opens the MARCS grid
+by HTTP range and uses its header index. [Dataset manifest](https://data.mssr87.org/gofant/manifest.json)
 
 | Setup | Command |
 | --- | --- |
@@ -152,9 +161,9 @@ example allows the endpoint for the atmosphere and uses the stock abundance
 offset for synthesis, as with PFANT `innewmarcs --allow T`.
 [Mu Leo reference comparison](pfant-comparisons.md#mu-leo)
 
-All six examples resample to twice the original spacing. The Arcturus
-example also widens the stock span to 6400–6650 Å to include H-alpha and
-sets the Gaussian width to 0.3 Å.
+All six examples set the worker limit to four and resample to twice the
+original spacing. The Arcturus example also widens the stock span to
+6400–6650 Å to include H-alpha and sets the Gaussian width to 0.3 Å.
 
 For local inputs in your own Go program, pass open files to the same SDK
 readers. See [Load a PFANT grid](#load-a-pfant-grid) for the local grid setup.
@@ -412,11 +421,14 @@ the local concentration computed by `equilibrium.NeutralHydrogen`.
 
 For PFANT input files, use `pfantio.ReadHydrogenConfig` for `main.dat`
 and `pfantio.ReadHydrogenMap` for `hmap.dat`. Use the config's
-`HydrogenLines` method to select transitions whose wings overlap the
-wavelength interval. To reproduce PFANT when the config and atmosphere
-metadata differ, copy the config's `Parameters` onto the model before
-calculating and writing profiles. Use `hydrogen.SampleMicroturbulence`
-for a depth-dependent velocity. Linear interpolation is the PFANT default.
+`HydrogenLines` method to select map entries whose wings overlap the
+wavelength interval, then pass their transition fields to
+`hydrogen.CalculateProfiles`. Set `ProfileOptions.MetallicityDex` to
+the `main.dat` metallicity when reproducing PFANT's hydrogen equilibrium
+with a saved atmosphere. Use `pfantio.WriteHydrogenProfileWithParameters`
+to print the `main.dat` parameters in the profile header. For a
+depth-dependent velocity, use `hydrogen.SampleMicroturbulence`. Linear
+interpolation is the PFANT default.
 
 Use `hydrogen.CalculateProfilesWithFlux` to compute continuum opacity and
 return continuum, line, and normalized fluxes alongside the profiles.

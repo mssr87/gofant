@@ -1,5 +1,5 @@
 # gofant
-A modern Go reimplementation of PFANT for efficient, parallel stellar spectral synthesis.
+A Go SDK for stellar spectral synthesis based on PFANT.
 
 ## Use the Go SDK
 
@@ -22,14 +22,16 @@ Use Go 1.27.5 or later. Add GoFANT to your Go module with
 go get github.com/mssr87/gofant
 ```
 
-Run an example with hosted inputs from a checkout.
+From a checkout, run an example with hosted inputs over HTTPS. The example
+prints a summary of the broadened spectrum.
 
 ```sh
 go run ./examples arcturus
 ```
 
-The [SDK guide](docs/usage.md#run-the-full-pipeline) lists all six examples,
-the inputs for each stage, and the `pfantio` adapters for legacy PFANT files.
+Use `go run ./examples --help` to list the six setups. The
+[SDK guide](docs/usage.md) covers local and remote inputs, the
+`pfantio` adapters for legacy files, and running your own pipeline.
 [Dataset provenance](docs/datasets.md)
 
 ## Verify the results
@@ -40,9 +42,10 @@ Run the Go tests from a checkout. The normal suite uses checked-in fixtures.
 go test ./...
 ```
 
-See the [pinned PFANT comparisons](docs/pfant-comparisons.md) for numerical
-validation, runtime, and peak memory by stage and for the
-[complete workflow through broadening](docs/pfant-comparisons.md#nulbad-and-the-complete-pipeline).
-The [project overview](docs/project-overview.md) tracks the implementation
-and upcoming SDK work. See the [contributor guide](CONTRIBUTING.md) for
-CI checks and instructions for reproducing the Fortran comparisons.
+The [PFANT comparisons](docs/pfant-comparisons.md) cover numerical
+validation, runtime, and peak memory for individual stages and the
+full pipeline. See the [compatibility decisions](docs/pfant-compatibility.md)
+for differences from pinned PFANT. For local verification and CI, see the
+[contributor guide](CONTRIBUTING.md).
+
+GoFANT source is licensed under [GPL-3.0-or-later](LICENSE).
